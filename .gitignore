@@ -1,0 +1,28 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# ---- Node ----
+node_modules/
+
+# ---- MCP server: regenerated build/test artifacts ----
+# widget.html and europe_outline.json ARE committed (runtime assets);
+# these are throwaway test/preview outputs.
+mcp-server/assets/standalone.html
+mcp-server/assets/preview.html
+mcp-server/assets/*.png
+
+# ---- Microsoft 365 Agents Toolkit (agent) ----
+agent/appPackage/build/
+agent/env/.env.*.user
+agent/env/.env.local
+agent/.localConfigs
+agent/.deployment
+
+# ---- Logs / OS ----
+*.log
+.DS_Store
+Thumbs.db

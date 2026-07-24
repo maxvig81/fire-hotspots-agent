@@ -1,0 +1,205 @@
+{
+    "$schema": "https://developer.microsoft.com/json-schemas/copilot/plugin/v2.4/schema.json",
+    "schema_version": "v2.4",
+    "name_for_human": "Europe Fire Hotspots",
+    "description_for_human": "Interactive map and statistics for EFFIS/GWIS MODIS active fire hotspots across the European landmass.",
+    "namespace": "fires",
+    "functions": [
+        {
+            "name": "get_fire_summary",
+            "description": "Get aggregate statistics about the European fire-hotspot dataset: total count, breakdown by satellite and by date, bounding box, and acquisition time range.",
+            "capabilities": {
+                "response_semantics": {
+                    "data_path": "$",
+                    "properties": {},
+                    "static_template": {
+                        "type": "AdaptiveCard",
+                        "$schema": "https://adaptivecards.io/schemas/adaptive-card.json",
+                        "version": "1.6",
+                        "body": [
+                            {
+                                "type": "TextBlock",
+                                "text": "🔥 ${total} active fire hotspots in Europe",
+                                "weight": "Bolder",
+                                "size": "Medium",
+                                "wrap": true
+                            },
+                            {
+                                "type": "TextBlock",
+                                "text": "Acquired ${acquired_from} → ${acquired_to}",
+                                "isSubtle": true,
+                                "wrap": true,
+                                "spacing": "None"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "name": "list_fire_hotspots",
+            "description": "List individual active fire hotspots, optionally filtered by satellite, acquisition date, or a geographic bounding box.",
+            "capabilities": {
+                "response_semantics": {
+                    "data_path": "$.hotspots",
+                    "properties": {
+                        "title": "$.satellite"
+                    },
+                    "static_template": {
+                        "type": "AdaptiveCard",
+                        "$schema": "https://adaptivecards.io/schemas/adaptive-card.json",
+                        "version": "1.6",
+                        "body": [
+                            {
+                                "type": "TextBlock",
+                                "text": "${satellite} · ${acq_at}",
+                                "weight": "Bolder",
+                                "wrap": true
+                            },
+                            {
+                                "type": "TextBlock",
+                                "text": "Lat ${lat}, Lon ${lon}",
+                                "isSubtle": true,
+                                "spacing": "None",
+                                "wrap": true
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "name": "show_fire_map",
+            "description": "Display an interactive, pan/zoomable map of active fire hotspots across the European landmass. Zoom to a country or region with `area` (e.g. 'France', 'southwest France', 'Gironde', 'Sicily'), and optionally filter by satellite or acquisition date.",
+            "capabilities": {
+                "response_semantics": {
+                    "data_path": "$",
+                    "properties": {},
+                    "static_template": {
+                        "type": "AdaptiveCard",
+                        "$schema": "https://adaptivecards.io/schemas/adaptive-card.json",
+                        "version": "1.6",
+                        "body": [
+                            {
+                                "type": "TextBlock",
+                                "text": "🔥 Map of ${count} fire hotspots${if(region_label, ' in ' + region_label, ' across Europe')}",
+                                "weight": "Bolder",
+                                "wrap": true
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ],
+    "runtimes": [
+        {
+            "type": "RemoteMCPServer",
+            "auth": {
+                "type": "None"
+            },
+            "spec": {
+                "url": "https://vc1lcmhl-8000.uks1.devtunnels.ms/mcp/",
+                "mcp_tool_description": {
+                    "tools": [
+                        {
+                            "name": "get_fire_summary",
+                            "description": "Get aggregate statistics about the current European fire-hotspot dataset: total count, breakdown by satellite (Terra/Aqua) and by acquisition date, the bounding box, and the acquisition time range.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {},
+                                "additionalProperties": false
+                            },
+                            "annotations": {
+                                "readOnlyHint": true
+                            }
+                        },
+                        {
+                            "name": "list_fire_hotspots",
+                            "description": "List individual active fire hotspots, optionally filtered by satellite, acquisition date, or a geographic bounding box. Returns the matching hotspots (id, latitude, longitude, acquisition time, satellite) plus a summary of the filtered set.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "satellite": {
+                                        "type": "string",
+                                        "enum": ["Terra", "Aqua"],
+                                        "description": "Filter to a single satellite."
+                                    },
+                                    "date": {
+                                        "type": "string",
+                                        "description": "Filter to one acquisition date (YYYY-MM-DD)."
+                                    },
+                                    "bbox": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "number"
+                                        },
+                                        "minItems": 4,
+                                        "maxItems": 4,
+                                        "description": "Bounding box [minLon, minLat, maxLon, maxLat]."
+                                    },
+                                    "limit": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 500,
+                                        "description": "Max hotspots to return (default 25)."
+                                    }
+                                },
+                                "additionalProperties": false
+                            },
+                            "annotations": {
+                                "readOnlyHint": true
+                            }
+                        },
+                        {
+                            "name": "show_fire_map",
+                            "description": "Display an interactive, pan/zoomable map of active fire hotspots across the European landmass. Zoom to a country or region with `area`, and optionally filter by satellite or acquisition date. Renders an inline map widget with the hotspots plotted and colored by satellite.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "area": {
+                                        "type": "string",
+                                        "description": "Country or region name to zoom to, e.g. 'France', 'southwest France', 'Gironde', 'Iberia', 'Sicily'. Prefer this for zooming."
+                                    },
+                                    "satellite": {
+                                        "type": "string",
+                                        "enum": ["Terra", "Aqua"],
+                                        "description": "Filter to a single satellite."
+                                    },
+                                    "date": {
+                                        "type": "string",
+                                        "description": "Filter to one acquisition date (YYYY-MM-DD)."
+                                    },
+                                    "bbox": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "number"
+                                        },
+                                        "minItems": 4,
+                                        "maxItems": 4,
+                                        "description": "Explicit zoom/filter box [minLon, minLat, maxLon, maxLat]. Use for sub-regions `area` can't resolve."
+                                    }
+                                },
+                                "additionalProperties": false
+                            },
+                            "annotations": {
+                                "readOnlyHint": true
+                            },
+                            "_meta": {
+                                "ui": {
+                                    "resourceUri": "ui://fires/fire-map.html",
+                                    "visibility": ["model", "app"]
+                                }
+                            }
+                        }
+                    ]
+                }
+            },
+            "run_for_functions": [
+                "get_fire_summary",
+                "list_fire_hotspots",
+                "show_fire_map"
+            ]
+        }
+    ]
+}

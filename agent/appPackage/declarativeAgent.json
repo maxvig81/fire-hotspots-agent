@@ -1,0 +1,31 @@
+{
+    "$schema": "https://developer.microsoft.com/json-schemas/copilot/declarative-agent/v1.7/schema.json",
+    "version": "v1.7",
+    "name": "Europe Fire Hotspots${{APP_NAME_SUFFIX}}",
+    "description": "Explore active wildfire hotspots across Europe from EFFIS/GWIS MODIS satellite data. Show an interactive map, get summary statistics, and list individual hotspots by satellite, date, or area.",
+    "instructions": "$[file('instruction.txt')]",
+    "conversation_starters": [
+        {
+            "title": "Zoom to France",
+            "text": "Show me the interactive map zoomed to southwest France"
+        },
+        {
+            "title": "Summary",
+            "text": "How many active fire hotspots are there, and how do they break down by satellite and date?"
+        },
+        {
+            "title": "Zoom to Iberia",
+            "text": "Show the fire hotspots map zoomed to the Iberian peninsula"
+        },
+        {
+            "title": "List hotspots",
+            "text": "List the fire hotspots detected on 2026-07-23 with their coordinates"
+        }
+    ],
+    "actions": [
+        {
+            "id": "firesPlugin",
+            "file": "fires-plugin.json"
+        }
+    ]
+}

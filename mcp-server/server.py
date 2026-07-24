@@ -1,0 +1,316 @@
+"""MCP server exposing European fire-hotspot data with an interactive map widget.
+
+Transport: streamable HTTP (stateless) so it can sit behind a dev tunnel and be
+consumed by Microsoft 365 Copilot as a RemoteMCPServer plugin action.
+
+Tools
+-----
+* ``get_fire_summary``   — aggregate stats (counts by satellite / date, bbox).
+* ``list_fire_hotspots`` — filtered list of individual hotspots.
+* ``show_fire_map``      — MCP Apps UI widget: an inline SVG map of the hotspots
+                           (declares ``_meta.ui.resourceUri`` -> ui://fires/...).
+
+The widget HTML resource (``ui://fires/fire-map.html``) is served with the MCP
+Apps mime type and has the European base-map outline inlined at read time.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import anyio
+import mcp.types as types
+import uvicorn
+from mcp.server.lowlevel import Server
+from mcp.server.lowlevel.helper_types import ReadResourceContents
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from mcp.server.transport_security import TransportSecuritySettings
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.routing import Mount, Route
+
+from fire_data import get_data, DATA_DIR
+from geo import resolve_area
+
+HERE = Path(__file__).resolve().parent
+NE_PATH = DATA_DIR / "ne_countries.geojson"
+WIDGET_URI = "ui://fires/fire-map.html"
+WIDGET_MIME = "text/html;profile=mcp-app"
+
+server = Server("europe-fire-hotspots")
+
+
+# --------------------------------------------------------------------------- #
+# Widget HTML (base map inlined once, then cached)
+# --------------------------------------------------------------------------- #
+def _render_widget_html() -> str:
+    html = (HERE / "assets" / "widget.html").read_text(encoding="utf-8")
+    outline = (HERE / "assets" / "europe_outline.json").read_text(encoding="utf-8")
+    return html.replace("/*__EUROPE_OUTLINE__*/ null", outline)
+
+
+_WIDGET_HTML: str | None = None
+
+
+def widget_html() -> str:
+    global _WIDGET_HTML
+    if _WIDGET_HTML is None:
+        _WIDGET_HTML = _render_widget_html()
+    return _WIDGET_HTML
+
+
+# --------------------------------------------------------------------------- #
+# Tools
+# --------------------------------------------------------------------------- #
+_SAT_ENUM = ["Terra", "Aqua"]
+
+TOOLS: list[types.Tool] = [
+    types.Tool(
+        name="get_fire_summary",
+        description=(
+            "Get aggregate statistics about the current European fire-hotspot "
+            "dataset: total count, breakdown by satellite (Terra/Aqua) and by "
+            "acquisition date, the bounding box, and the acquisition time range."
+        ),
+        inputSchema={"type": "object", "properties": {}, "additionalProperties": False},
+        annotations=types.ToolAnnotations(readOnlyHint=True),
+    ),
+    types.Tool(
+        name="list_fire_hotspots",
+        description=(
+            "List individual active fire hotspots, optionally filtered by "
+            "satellite, acquisition date, or a geographic bounding box. Returns "
+            "the matching hotspots (id, latitude, longitude, acquisition time, "
+            "satellite) plus a summary of the filtered set."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "satellite": {"type": "string", "enum": _SAT_ENUM,
+                              "description": "Filter to a single satellite."},
+                "date": {"type": "string",
+                         "description": "Filter to one acquisition date (YYYY-MM-DD)."},
+                "bbox": {"type": "array", "items": {"type": "number"},
+                         "minItems": 4, "maxItems": 4,
+                         "description": "Bounding box [minLon, minLat, maxLon, maxLat]."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 500,
+                          "description": "Max hotspots to return (default 25)."},
+            },
+            "additionalProperties": False,
+        },
+        annotations=types.ToolAnnotations(readOnlyHint=True),
+    ),
+    types.Tool.model_validate({
+        "name": "show_fire_map",
+        "description": (
+            "Display an interactive map of active fire hotspots across the "
+            "European landmass. Optionally zoom to a country or region (via "
+            "`area`, e.g. 'France', 'southwest France', 'Gironde', 'Sicily') "
+            "or an explicit `bbox`, and filter by satellite or acquisition "
+            "date. Renders an inline, pan/zoomable map widget with the hotspots "
+            "plotted and colored by satellite."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "area": {"type": "string",
+                         "description": "Country or region name to zoom to, e.g. "
+                                        "'France', 'southwest France', 'Gironde', "
+                                        "'Iberia', 'Sicily'. Prefer this for zooming."},
+                "satellite": {"type": "string", "enum": _SAT_ENUM,
+                              "description": "Filter to a single satellite."},
+                "date": {"type": "string",
+                         "description": "Filter to one acquisition date (YYYY-MM-DD)."},
+                "bbox": {"type": "array", "items": {"type": "number"},
+                         "minItems": 4, "maxItems": 4,
+                         "description": "Explicit zoom/filter box [minLon, minLat, "
+                                        "maxLon, maxLat]. Use for sub-regions `area` "
+                                        "can't resolve."},
+            },
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True},
+        "_meta": {"ui": {"resourceUri": WIDGET_URI, "visibility": ["model", "app"]}},
+    }),
+]
+
+
+@server.list_tools()
+async def list_tools() -> list[types.Tool]:
+    print(">>> MCP list_tools", flush=True)
+    return TOOLS
+
+
+def _text(obj: object) -> list[types.ContentBlock]:
+    return [types.TextContent(type="text", text=json.dumps(obj, indent=2, default=str))]
+
+
+@server.call_tool()
+async def call_tool(name: str, arguments: dict) -> tuple[list[types.ContentBlock], dict]:
+    print(f">>> MCP call_tool name={name} args={arguments}", flush=True)
+    data = get_data()
+    args = arguments or {}
+
+    if name == "get_fire_summary":
+        summary = data.summary()
+        return _text(summary), summary
+
+    if name == "list_fire_hotspots":
+        feats = data.query(
+            satellite=args.get("satellite"),
+            date=args.get("date"),
+            bbox=args.get("bbox"),
+            limit=args.get("limit", 25),
+        )
+        summary = data.summary(feats)
+        result = {
+            "hotspots": [
+                {"id": f["id"], "lat": f["lat"], "lon": f["lon"],
+                 "acq_at": f["acq_at"], "satellite": f["satellite"]}
+                for f in feats
+            ],
+            "returned": len(feats),
+            "summary": summary,
+        }
+        return _text(result), result
+
+    if name == "show_fire_map":
+        # Resolve a zoom view: explicit bbox wins, else a named area.
+        view = None
+        region_label = None
+        if args.get("bbox"):
+            view = list(args["bbox"])
+            region_label = args.get("area")
+        elif args.get("area"):
+            resolved = resolve_area(args["area"], NE_PATH)
+            if resolved:
+                view, region_label = resolved
+
+        feats = data.query(
+            satellite=args.get("satellite"),
+            date=args.get("date"),
+            bbox=view,  # filter hotspots to the zoom region when one is set
+        )
+        summary = data.summary(feats)
+        payload = data.points_payload(feats)
+        payload["acquired_from"] = summary["acquired_from"]
+        payload["acquired_to"] = summary["acquired_to"]
+        payload["by_satellite"] = summary["by_satellite"]
+        payload["bbox"] = summary["bbox"]
+        payload["view"] = view              # zoom target (or None = whole Europe)
+        payload["region_label"] = region_label
+        where = f" in {region_label}" if region_label else " across Europe"
+        text = (
+            f"Showing {summary['total']} active fire hotspots{where}"
+            + (f" ({summary['acquired_from'][:10]}"
+               f"–{summary['acquired_to'][:10]})" if summary["acquired_from"] else "")
+            + f". By satellite: {summary['by_satellite']}."
+        )
+        return [types.TextContent(type="text", text=text)], payload
+
+    raise ValueError(f"Unknown tool: {name}")
+
+
+# --------------------------------------------------------------------------- #
+# Resources (the UI widget)
+# --------------------------------------------------------------------------- #
+@server.list_resources()
+async def list_resources() -> list[types.Resource]:
+    print(">>> MCP list_resources", flush=True)
+    return [
+        types.Resource(
+            uri=WIDGET_URI,
+            name="Europe fire hotspots map",
+            description="Interactive SVG map widget for show_fire_map.",
+            mimeType=WIDGET_MIME,
+        )
+    ]
+
+
+@server.read_resource()
+async def read_resource(uri) -> list[ReadResourceContents]:
+    print(f">>> MCP read_resource uri={uri}", flush=True)
+    if str(uri).rstrip("/") == WIDGET_URI:
+        return [ReadResourceContents(content=widget_html(), mime_type=WIDGET_MIME)]
+    raise ValueError(f"Unknown resource: {uri}")
+
+
+# --------------------------------------------------------------------------- #
+# ASGI app (stateless streamable HTTP)
+# --------------------------------------------------------------------------- #
+session_manager = StreamableHTTPSessionManager(
+    app=server,
+    stateless=True,
+    security_settings=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+)
+
+
+async def handle_mcp(scope, receive, send) -> None:
+    await session_manager.handle_request(scope, receive, send)
+
+
+async def health(_req: Request) -> JSONResponse:
+    d = get_data()
+    return JSONResponse({"status": "ok", "hotspots": len(d.features),
+                         "source": d.path.name})
+
+
+async def index(_req: Request) -> PlainTextResponse:
+    return PlainTextResponse(
+        "Europe Fire Hotspots MCP server. MCP endpoint: /mcp  Health: /health\n"
+    )
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_app: Starlette) -> AsyncIterator[None]:
+    get_data()  # warm the cache / fail fast if data is missing
+    widget_html()
+    async with session_manager.run():
+        yield
+
+
+app = Starlette(
+    debug=False,
+    lifespan=lifespan,
+    routes=[
+        Route("/", index),
+        Route("/health", health),
+        Mount("/mcp", app=handle_mcp),
+    ],
+)
+
+
+def main() -> None:
+    import asyncio
+    import socket
+
+    host = os.environ.get("HOST", "::")
+    port = int(os.environ.get("PORT", "8000"))
+    config = uvicorn.Config(app, log_level="info")
+    srv = uvicorn.Server(config)
+
+    # Dual-stack socket: accept both IPv4 (127.0.0.1) and IPv6 (::1) loopback so
+    # tooling such as `devtunnel host` reaches the server regardless of whether
+    # it resolves "localhost" to 127.0.0.1 or ::1.
+    if host in ("::", "dual"):
+        sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+        try:
+            sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        except (AttributeError, OSError):
+            pass
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("::", port))
+        sock.listen()
+        asyncio.run(srv.serve(sockets=[sock]))
+    else:
+        config.host = host
+        config.port = port
+        asyncio.run(srv.serve())
+
+
+if __name__ == "__main__":
+    main()
