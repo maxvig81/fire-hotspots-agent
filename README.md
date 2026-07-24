@@ -14,6 +14,24 @@ Ask the agent things like:
 - *"Zoom the map to Australia"* / *"…to California"*
 - *"List the hotspots detected on 2026-07-23 with their coordinates"*
 
+## Demo
+
+<!--
+  To publish the recorded demo:
+  1. Go to https://github.com/maxvig81/fire-hotspots-agent/issues/new (or edit
+     this README on github.com and use the toolbar's attach button).
+  2. Drag & drop your recording (.mp4 / .mov / .webm, max 10 MB — keep it ~30-60s)
+     into the text area. GitHub uploads it and inserts a URL of the form:
+        https://github.com/user-attachments/assets/xxxxxxxx-xxxx-...
+  3. Copy that URL and paste it on the line below (on its own line, no Markdown
+     link syntax needed — GitHub renders it as an inline video player).
+  4. You can close the issue afterwards; the attachment URL stays valid.
+-->
+
+<!-- DEMO_VIDEO_URL: replace this line with your https://github.com/user-attachments/assets/... URL -->
+
+_A recorded walkthrough of the agent will appear here._
+
 ## Repository layout
 
 ```
