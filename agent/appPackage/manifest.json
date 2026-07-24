@@ -14,12 +14,12 @@
         "outline": "outline.png"
     },
     "name": {
-        "short": "Europe Fire Hotspots${{APP_NAME_SUFFIX}}",
-        "full": "Full name for Europe Fire Hotspots"
+        "short": "Fire Hotspots Agent${{APP_NAME_SUFFIX}}",
+        "full": "Fire Hotspots Agent"
     },
     "description": {
-        "short": "Short description for Europe Fire Hotspots",
-        "full": "Full description for Europe Fire Hotspots"
+        "short": "Explore active wildfire hotspots across Europe on an interactive map.",
+        "full": "Fire Hotspots Agent explores active wildfire hotspots across the European landmass (NASA FIRMS / EFFIS-GWIS MODIS data): interactive map, summary statistics, and hotspot lists by satellite, date, or area."
     },
     "accentColor": "#FFFFFF",
     "supportsChannelFeatures": "tier1",

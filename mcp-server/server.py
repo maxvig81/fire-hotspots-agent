@@ -35,6 +35,7 @@ from starlette.routing import Mount, Route
 
 from fire_data import get_data, DATA_DIR
 from geo import resolve_area
+from places import cities_in_view
 
 HERE = Path(__file__).resolve().parent
 NE_PATH = DATA_DIR / "ne_countries.geojson"
@@ -48,9 +49,9 @@ server = Server("europe-fire-hotspots")
 # Widget HTML (base map inlined once, then cached)
 # --------------------------------------------------------------------------- #
 def _render_widget_html() -> str:
-    html = (HERE / "assets" / "widget.html").read_text(encoding="utf-8")
-    outline = (HERE / "assets" / "europe_outline.json").read_text(encoding="utf-8")
-    return html.replace("/*__EUROPE_OUTLINE__*/ null", outline)
+    # The base-map outline is bundled into widget.html at build time
+    # (build-widget.mjs), so no serve-time inlining is needed.
+    return (HERE / "assets" / "widget.html").read_text(encoding="utf-8")
 
 
 _WIDGET_HTML: str | None = None
@@ -72,7 +73,7 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="get_fire_summary",
         description=(
-            "Get aggregate statistics about the current European fire-hotspot "
+            "Get aggregate statistics about the current worldwide fire-hotspot "
             "dataset: total count, breakdown by satellite (Terra/Aqua) and by "
             "acquisition date, the bounding box, and the acquisition time range."
         ),
@@ -107,20 +108,20 @@ TOOLS: list[types.Tool] = [
     types.Tool.model_validate({
         "name": "show_fire_map",
         "description": (
-            "Display an interactive map of active fire hotspots across the "
-            "European landmass. Optionally zoom to a country or region (via "
-            "`area`, e.g. 'France', 'southwest France', 'Gironde', 'Sicily') "
-            "or an explicit `bbox`, and filter by satellite or acquisition "
-            "date. Renders an inline, pan/zoomable map widget with the hotspots "
-            "plotted and colored by satellite."
+            "Display an interactive world map of active fire hotspots. The "
+            "default view is a global density heatmap; zoom to a country or "
+            "region (via `area`, e.g. 'California', 'Australia', 'Angola', "
+            "'France', 'Sicily') or an explicit `bbox` to see individual "
+            "hotspots, and filter by satellite or acquisition date. Renders an "
+            "inline, pan/zoomable map widget."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "area": {"type": "string",
                          "description": "Country or region name to zoom to, e.g. "
-                                        "'France', 'southwest France', 'Gironde', "
-                                        "'Iberia', 'Sicily'. Prefer this for zooming."},
+                                        "'California', 'Australia', 'Angola', "
+                                        "'France', 'Sicily'. Prefer this for zooming."},
                 "satellite": {"type": "string", "enum": _SAT_ENUM,
                               "description": "Filter to a single satellite."},
                 "date": {"type": "string",
@@ -196,14 +197,24 @@ async def call_tool(name: str, arguments: dict) -> tuple[list[types.ContentBlock
             bbox=view,  # filter hotspots to the zoom region when one is set
         )
         summary = data.summary(feats)
-        payload = data.points_payload(feats)
+        # Overview (no zoom) or large sets -> density grid to stay under the
+        # widget payload budget (~22 B/point); a zoomed region -> individual points.
+        POINT_CAP = 2500
+        if view is None or len(feats) > POINT_CAP:
+            payload = data.grid_payload(feats, view=view)
+        else:
+            payload = data.points_payload(feats)
+            payload["mode"] = "points"
         payload["acquired_from"] = summary["acquired_from"]
         payload["acquired_to"] = summary["acquired_to"]
         payload["by_satellite"] = summary["by_satellite"]
         payload["bbox"] = summary["bbox"]
-        payload["view"] = view              # zoom target (or None = whole Europe)
+        payload["view"] = view              # zoom target (or None = whole world)
         payload["region_label"] = region_label
-        where = f" in {region_label}" if region_label else " across Europe"
+        payload["total"] = summary["total"]
+        if view is not None:  # major cities only when zoomed to a region
+            payload["cities"] = cities_in_view(view, limit=10)
+        where = f" in {region_label}" if region_label else " worldwide"
         text = (
             f"Showing {summary['total']} active fire hotspots{where}"
             + (f" ({summary['acquired_from'][:10]}"
@@ -224,7 +235,7 @@ async def list_resources() -> list[types.Resource]:
     return [
         types.Resource(
             uri=WIDGET_URI,
-            name="Europe fire hotspots map",
+            name="Fire hotspots map",
             description="Interactive SVG map widget for show_fire_map.",
             mimeType=WIDGET_MIME,
         )
@@ -261,7 +272,7 @@ async def health(_req: Request) -> JSONResponse:
 
 async def index(_req: Request) -> PlainTextResponse:
     return PlainTextResponse(
-        "Europe Fire Hotspots MCP server. MCP endpoint: /mcp  Health: /health\n"
+        "Fire Hotspots Agent MCP server. MCP endpoint: /mcp  Health: /health\n"
     )
 
 

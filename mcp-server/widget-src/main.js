@@ -1,11 +1,13 @@
-// Europe Fire Hotspots — MCP Apps View (official @modelcontextprotocol/ext-apps client).
+// Fire Hotspots Agent — MCP Apps View (official @modelcontextprotocol/ext-apps client).
 //
-// Renders an inline, pan/zoomable SVG map of European fire hotspots. The base map
+// Renders an inline, pan/zoomable SVG world map of active fire hotspots: a density
+// grid for the overview and individual points when zoomed to a region. The base map
 // outline is bundled at build time; hotspot data arrives from the host via the MCP
 // Apps `ui/notifications/tool-result` handshake (App.ontoolresult). When the tool
 // supplies a `view` bbox (a country/region zoom), the map zooms to it.
 import { App } from "@modelcontextprotocol/ext-apps";
-import OUTLINE from "../assets/europe_outline.json";
+import OUTLINE from "../assets/basemap_outline.json";
+import BORDERS from "../assets/borders_outline.json";
 
 const COLORS = ["#ff4d2e", "#ffb020", "#8fa3b3"]; // Terra, Aqua, Other
 const SAT_LABELS = ["Terra", "Aqua", "Other"];
@@ -97,23 +99,63 @@ function drawBaseMap() {
     paths += `<path class="land" d="${d}Z"/>`;
   }
   svg.insertAdjacentHTML("beforeend", paths);
+  if (BORDERS && BORDERS.lines) {
+    let bp = "";
+    for (const flat of BORDERS.lines) {
+      let d = "";
+      for (let i = 0; i < flat.length; i += 2) {
+        d += (i === 0 ? "M" : "L") + proj.x(flat[i]).toFixed(3) + " " + proj.y(flat[i + 1]).toFixed(3);
+      }
+      bp += `<path class="border" d="${d}"/>`;
+    }
+    svg.insertAdjacentHTML("beforeend", bp);
+  }
 }
 
-function renderHotspots(payload) {
-  curPoints = (payload && payload.points) || [];
+// ---- Rendering: density grid (overview) or individual points (zoom) -------
+const HEAT = ["#ffe08a", "#ffb020", "#ff7a1a", "#ff4d2e", "#e01e00", "#a10000"];
 
-  // Zoom: to the tool-provided view, or back to full Europe.
-  serverView = payload && payload.view ? payload.view : null;
-  setView(serverView ? viewBoxFromLonLat(serverView, 0.12) : { ...full });
+function heatColor(t) {
+  const i = Math.max(0, Math.min(HEAT.length - 1, Math.floor(t * (HEAT.length - 1) + 1e-9)));
+  return HEAT[i];
+}
 
-  const old = svg.querySelector("#pts");
-  if (old) old.remove();
-  if (!proj) return;
+function clearLayers() {
+  const p = svg.querySelector("#pts");
+  if (p) p.remove();
+  const g = svg.querySelector("#grid");
+  if (g) g.remove();
+  const c = svg.querySelector("#cities");
+  if (c) c.remove();
+}
 
+function escapeXml(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function renderCities(cities) {
+  if (!cities || !cities.length) return;
+  const r = Math.max(0.05, vb.w * 0.005);
+  const fs = Math.max(0.1, vb.w * 0.02);
+  let frag = '<g id="cities">';
+  for (const c of cities) {
+    const cx = proj.x(c[0]), cy = proj.y(c[1]);
+    const isCap = c[3] === 1;
+    const rad = (isCap ? r * 1.5 : r).toFixed(3);
+    frag += `<circle class="city${isCap ? " cap" : ""}" cx="${cx.toFixed(3)}" cy="${cy.toFixed(3)}" r="${rad}"/>`;
+    frag += `<text class="city-label" x="${(cx + r * 1.8).toFixed(3)}" y="${(cy + fs * 0.32).toFixed(
+      3,
+    )}" font-size="${fs.toFixed(3)}">${escapeXml(c[2])}</text>`;
+  }
+  frag += "</g>";
+  svg.insertAdjacentHTML("beforeend", frag);
+}
+
+function renderPoints(points, payload) {
   const counts = [0, 0, 0];
   const r = currentRadius().toFixed(3);
   let frag = '<g id="pts">';
-  for (const p of curPoints) {
+  for (const p of points) {
     const idx = p[2] >= 0 && p[2] <= 2 ? p[2] : 2;
     counts[idx]++;
     frag += `<circle class="hotspot" cx="${proj.x(p[0]).toFixed(3)}" cy="${proj
@@ -122,9 +164,60 @@ function renderHotspots(payload) {
   }
   frag += "</g>";
   svg.insertAdjacentHTML("beforeend", frag);
-  emptyEl.style.display = curPoints.length ? "none" : "flex";
 
-  const total = payload.count != null ? payload.count : curPoints.length;
+  const labels = payload.legend || SAT_LABELS;
+  let html = "";
+  for (let j = 0; j < labels.length; j++) {
+    if (!counts[j] && j === 2) continue;
+    html += `<span class="item"><span class="dot" style="background:${COLORS[j]};color:${COLORS[j]}"></span>${labels[j]} <b>${counts[j]}</b></span>`;
+  }
+  legendEl.innerHTML = html;
+}
+
+function renderGrid(grid, cell, maxCount) {
+  const half = cell / 2;
+  const lm = Math.log(maxCount + 1) || 1;
+  let frag = '<g id="grid">';
+  for (const c of grid) {
+    const lon = c[0], lat = c[1], n = c[2];
+    const x0 = proj.x(lon - half), x1 = proj.x(lon + half);
+    const y0 = proj.y(lat + half), y1 = proj.y(lat - half);
+    const x = Math.min(x0, x1), y = Math.min(y0, y1);
+    const w = Math.abs(x1 - x0), h = Math.abs(y1 - y0);
+    const t = Math.log(n + 1) / lm;
+    frag += `<rect class="cell" x="${x.toFixed(3)}" y="${y.toFixed(3)}" width="${w.toFixed(
+      3,
+    )}" height="${h.toFixed(3)}" fill="${heatColor(t)}" fill-opacity="${(0.4 + 0.55 * t).toFixed(3)}"/>`;
+  }
+  frag += "</g>";
+  svg.insertAdjacentHTML("beforeend", frag);
+
+  let html = '<span class="item">fewer</span>';
+  for (const col of HEAT) html += `<span class="dot" style="background:${col};color:${col}"></span>`;
+  html += `<span class="item">more · max <b>${maxCount}</b>/cell</span>`;
+  legendEl.innerHTML = html;
+}
+
+function renderHotspots(payload) {
+  // Zoom: to the tool-provided view, or back to the full world.
+  serverView = payload && payload.view ? payload.view : null;
+  setView(serverView ? viewBoxFromLonLat(serverView, 0.12) : { ...full });
+
+  clearLayers();
+  if (!proj) return;
+
+  const isGrid = payload && Array.isArray(payload.grid);
+  curPoints = !isGrid && payload && payload.points ? payload.points : [];
+  const has = isGrid ? payload.grid.length : curPoints.length;
+
+  if (isGrid) renderGrid(payload.grid, payload.cell || 2, payload.maxCount || 1);
+  else renderPoints(curPoints, payload);
+  renderCities(payload && payload.cities);
+
+  emptyEl.style.display = has ? "none" : "flex";
+
+  const total =
+    payload.total != null ? payload.total : payload.count != null ? payload.count : has;
   const parts = [`<span class="count">${total}</span> active hotspots`];
   if (payload.region_label) parts.push(payload.region_label);
   if (payload.acquired_from && payload.acquired_to) {
@@ -135,14 +228,6 @@ function renderHotspots(payload) {
     parts.push(range);
   }
   subtitle.innerHTML = parts.join(" · ");
-
-  const labels = payload.legend || SAT_LABELS;
-  let html = "";
-  for (let j = 0; j < labels.length; j++) {
-    if (!counts[j] && j === 2) continue;
-    html += `<span class="item"><span class="dot" style="background:${COLORS[j]};color:${COLORS[j]}"></span>${labels[j]} <b>${counts[j]}</b></span>`;
-  }
-  legendEl.innerHTML = html;
 }
 
 // ---- Interaction: wheel zoom, drag pan, buttons ---------------------------

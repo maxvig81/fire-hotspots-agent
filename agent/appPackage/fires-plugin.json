@@ -1,13 +1,13 @@
 {
     "$schema": "https://developer.microsoft.com/json-schemas/copilot/plugin/v2.4/schema.json",
     "schema_version": "v2.4",
-    "name_for_human": "Europe Fire Hotspots",
-    "description_for_human": "Interactive map and statistics for EFFIS/GWIS MODIS active fire hotspots across the European landmass.",
+    "name_for_human": "Fire Hotspots Agent",
+    "description_for_human": "Interactive world map and statistics for NASA FIRMS MODIS active fire hotspots worldwide.",
     "namespace": "fires",
     "functions": [
         {
             "name": "get_fire_summary",
-            "description": "Get aggregate statistics about the European fire-hotspot dataset: total count, breakdown by satellite and by date, bounding box, and acquisition time range.",
+            "description": "Get aggregate statistics about the worldwide fire-hotspot dataset: total count, breakdown by satellite and by date, bounding box, and acquisition time range.",
             "capabilities": {
                 "response_semantics": {
                     "data_path": "$",
@@ -19,7 +19,7 @@
                         "body": [
                             {
                                 "type": "TextBlock",
-                                "text": "🔥 ${total} active fire hotspots in Europe",
+                                "text": "🔥 ${total} active fire hotspots worldwide",
                                 "weight": "Bolder",
                                 "size": "Medium",
                                 "wrap": true
@@ -70,7 +70,7 @@
         },
         {
             "name": "show_fire_map",
-            "description": "Display an interactive, pan/zoomable map of active fire hotspots across the European landmass. Zoom to a country or region with `area` (e.g. 'France', 'southwest France', 'Gironde', 'Sicily'), and optionally filter by satellite or acquisition date.",
+            "description": "Display an interactive world map of active fire hotspots. Default is a global density heatmap; zoom to a country or region with `area` (e.g. 'California', 'Australia', 'Angola', 'France', 'Sicily') to see individual hotspots, and optionally filter by satellite or acquisition date.",
             "capabilities": {
                 "response_semantics": {
                     "data_path": "$",
@@ -82,7 +82,7 @@
                         "body": [
                             {
                                 "type": "TextBlock",
-                                "text": "🔥 Map of ${count} fire hotspots${if(region_label, ' in ' + region_label, ' across Europe')}",
+                                "text": "🔥 Map of ${count} fire hotspots${if(region_label, ' in ' + region_label, ' worldwide')}",
                                 "weight": "Bolder",
                                 "wrap": true
                             }
@@ -104,7 +104,7 @@
                     "tools": [
                         {
                             "name": "get_fire_summary",
-                            "description": "Get aggregate statistics about the current European fire-hotspot dataset: total count, breakdown by satellite (Terra/Aqua) and by acquisition date, the bounding box, and the acquisition time range.",
+                            "description": "Get aggregate statistics about the current worldwide fire-hotspot dataset: total count, breakdown by satellite (Terra/Aqua) and by acquisition date, the bounding box, and the acquisition time range.",
                             "inputSchema": {
                                 "type": "object",
                                 "properties": {},
@@ -153,13 +153,13 @@
                         },
                         {
                             "name": "show_fire_map",
-                            "description": "Display an interactive, pan/zoomable map of active fire hotspots across the European landmass. Zoom to a country or region with `area`, and optionally filter by satellite or acquisition date. Renders an inline map widget with the hotspots plotted and colored by satellite.",
+                            "description": "Display an interactive world map of active fire hotspots. Default is a global density heatmap; zoom to a country or region with `area` to see individual hotspots, and optionally filter by satellite or acquisition date. Renders an inline map widget.",
                             "inputSchema": {
                                 "type": "object",
                                 "properties": {
                                     "area": {
                                         "type": "string",
-                                        "description": "Country or region name to zoom to, e.g. 'France', 'southwest France', 'Gironde', 'Iberia', 'Sicily'. Prefer this for zooming."
+                                        "description": "Country or region name to zoom to, e.g. 'California', 'Australia', 'Angola', 'France', 'Sicily'. Prefer this for zooming."
                                     },
                                     "satellite": {
                                         "type": "string",

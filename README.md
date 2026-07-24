@@ -1,16 +1,17 @@
-# Europe Fire Hotspots
+# Fire Hotspots Agent
 
 A Microsoft 365 Copilot **declarative agent** that visualizes active wildfire
-hotspots across the European landmass, with an interactive, pan/zoomable map
-widget. Data comes from the EFFIS / GWIS MODIS active-fire product (satellites
-Terra and Aqua) and is served to Copilot through an MCP (Model Context Protocol)
-**app server**.
+hotspots **worldwide**, with an interactive map widget: a global density heatmap
+by default, zooming to individual hotspots for any country or region. Data comes
+from the **NASA FIRMS** MODIS active-fire product (satellites Terra and Aqua; the
+EFFIS/GWIS WFS is available as a Europe-only fallback) and is served to Copilot
+through an MCP (Model Context Protocol) **app server**.
 
 Ask the agent things like:
 
-- *"Show me the interactive map zoomed to southwest France"*
+- *"Show me the world map of active fire hotspots"*
 - *"How many active fire hotspots are there, by satellite and date?"*
-- *"Zoom the map to Sicily"* / *"…to the Iberian peninsula"*
+- *"Zoom the map to Australia"* / *"…to California"*
 - *"List the hotspots detected on 2026-07-23 with their coordinates"*
 
 ## Repository layout
@@ -27,7 +28,9 @@ Ask the agent things like:
 │   ├── widget-src/    #   widget SOURCE (built into assets/widget.html)
 │   └── assets/        #   built widget.html + generated base-map outline
 └── data/          # Data extractor + the fire-hotspot dataset the server serves
-    ├── extract_fires_europe.py
+    ├── extract_fires_firms.py   #   NASA FIRMS extractor (default; single request)
+    ├── extract_fires_europe.py  #   EFFIS/GWIS WFS extractor (tiled; fallback)
+    ├── refresh.ps1        #   3-hourly refresh scheduler (loop or Scheduled Task)
     ├── ne_countries.geojson
     └── fires_europe_*.geojson / .csv
 ```
@@ -85,7 +88,28 @@ Then open the returned Copilot deep link and try one of the prompts above.
 
 ## Notes
 
-- The dataset here is a static snapshot. Re-run `data/extract_fires_europe.py`
-  to refresh it, then restart the server.
+- The dataset is refreshed automatically. `data/refresh.ps1` re-runs the
+  extractor on a rolling time window and writes a new timestamped
+  `fires_europe_<YYYY-MM-DD_HHMM>.geojson`; the MCP server **hot-reloads** the
+  newest snapshot on the next request (no restart needed).
+
+  It fetches from **NASA FIRMS** (`extract_fires_firms.py` — one request for all
+  of Europe, fast and not rate-limited) when a free MAP_KEY is available,
+  otherwise it falls back to the tiled EFFIS/GWIS WFS extractor. Get a key at
+  https://firms.modaps.eosdis.nasa.gov/api/map_key/ and either set
+  `FIRMS_MAP_KEY` or put it in `data/.firms_key` (gitignored).
+
+  ```powershell
+  cd data
+  "<your-map-key>" | Out-File -NoNewline .firms_key   # one-time
+  pwsh -File refresh.ps1            # loop: refresh every 3h (keep this open)
+  # or, as a background Windows Scheduled Task:
+  pwsh -File refresh.ps1 -Install   # -Uninstall to remove
+  ```
+
+  Run `pwsh -File refresh.ps1 -Once` for a single pass. The default cadence is
+  every 3 hours (`-IntervalMinutes 180`), matching the ~6×/day MODIS update rate.
+  Tune with `-WindowHours` (default 72) and `-Keep` (default 48). Overlapping
+  runs are prevented by a lock file and `MultipleInstances IgnoreNew`.
 - Hotspots are satellite thermal-anomaly detections, not confirmed wildfires,
   and coverage depends on satellite overpasses.

@@ -46,30 +46,27 @@ REGIONS: dict[str, list[float]] = {
 
 
 def _load_country_bboxes(ne_path: Path) -> dict[str, list[float]]:
-    # Only consider vertices within the European window so overseas territories
-    # (e.g. French Guiana, Réunion, the Azores) don't blow up a country's bbox.
-    WMINLON, WMAXLON, WMINLAT, WMAXLAT = -12.0, 41.0, 33.0, 73.0
     data = json.loads(ne_path.read_text(encoding="utf-8"))
     out: dict[str, list[float]] = {}
     for feat in data.get("features", []):
         props = feat.get("properties") or {}
-        if props.get("CONTINENT") != "Europe":
-            continue
         geom = feat.get("geometry")
         if not geom:
             continue
-        polys = geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]]
-        minlon = minlat = 1e9
-        maxlon = maxlat = -1e9
+        polys = feat["geometry"]["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]]
+        # Use the largest polygon (main landmass) so overseas territories don't
+        # blow up a country's bbox (e.g. France + French Guiana / Réunion).
+        best = None
+        best_n = -1
         for poly in polys:
-            for ring in poly:
-                for lon, lat in ring:
-                    if not (WMINLON <= lon <= WMAXLON and WMINLAT <= lat <= WMAXLAT):
-                        continue
-                    minlon = min(minlon, lon); maxlon = max(maxlon, lon)
-                    minlat = min(minlat, lat); maxlat = max(maxlat, lat)
-        if minlon > maxlon:  # no vertices inside the window
+            ring = poly[0]
+            if len(ring) > best_n:
+                best_n = len(ring)
+                best = ring
+        if not best:
             continue
+        minlon = min(p[0] for p in best); maxlon = max(p[0] for p in best)
+        minlat = min(p[1] for p in best); maxlat = max(p[1] for p in best)
         bbox = [round(minlon, 3), round(minlat, 3), round(maxlon, 3), round(maxlat, 3)]
         for key in ("ADMIN", "NAME", "NAME_LONG", "GEOUNIT", "SOVEREIGNT"):
             name = props.get(key)

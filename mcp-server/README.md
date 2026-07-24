@@ -1,10 +1,11 @@
-# Europe Fire Hotspots — MCP server
+# Fire Hotspots Agent — MCP server
 
-An MCP (Model Context Protocol) **app server** that powers the *Europe Fire
-Hotspots* Microsoft 365 Copilot declarative agent. It exposes EFFIS/GWIS MODIS
-active-fire hotspots (produced by `../data/extract_fires_europe.py`) as three tools,
-one of which renders an interactive **map widget** (MCP Apps / SEP-1865) inside
-Copilot.
+An MCP (Model Context Protocol) **app server** that powers the *Fire Hotspots
+Agent* Microsoft 365 Copilot declarative agent. It exposes worldwide NASA FIRMS
+MODIS active-fire hotspots (produced by `../data/extract_fires_firms.py`) as
+three tools, one of which renders an interactive **map widget** (MCP Apps /
+SEP-1865) inside Copilot — a global density heatmap that zooms to individual
+hotspots for a country or region.
 
 ## Tools
 
@@ -25,8 +26,11 @@ bridge; the European base-map outline is inlined into the HTML at serve time.
 ```
 fire-mcp-server/
   server.py             # low-level MCP server + streamable HTTP (Starlette/uvicorn)
-  fire_data.py          # loads the latest fires_europe_*.geojson, query helpers
-  build_outline.py      # regenerates assets/europe_outline.json from ne_countries.geojson
+  fire_data.py          # loads the latest fires_europe_*.geojson, query + density-grid helpers
+  places.py             # selects capital + major cities inside a zoom view (from data/cities.json)
+  geo.py                # resolves a country/region name to a bbox (from ne_countries.geojson)
+  build_outline.py      # regenerates assets/basemap_outline.json from ne_50m_land (dissolved land)
+  build_borders.py      # regenerates assets/borders_outline.json from NE admin_0 boundary lines
   build_standalone.py   # builds assets/standalone.html (widget + real data, no host)
   build_preview.py      # builds assets/preview.html (host-bridge harness)
   test_client.py        # MCP smoke test (local or via tunnel)
@@ -38,9 +42,15 @@ fire-mcp-server/
     build-widget.mjs    # esbuild bundle -> single-file assets/widget.html
   assets/
     widget.html         # BUILT widget (do not edit by hand — rebuild from widget-src/)
-    europe_outline.json # simplified Europe base map (generated)
+    basemap_outline.json # simplified world land silhouette (generated)
+    borders_outline.json # simplified country border lines (generated)
     standalone.html / preview.html  # generated test files
 ```
+
+The map widget draws a continuous world land silhouette (dissolved land, no
+per-country seams) with country **border lines** overlaid, plots the hotspots
+(a density heatmap for the overview, individual points when zoomed), and — only
+when zoomed to a region — labels the **capital + a few major cities** in view.
 
 ## Building the widget
 
@@ -112,14 +122,32 @@ $env:MCP_URL="https://vc1lcmhl-8000.uks1.devtunnels.ms/mcp/"; python test_client
 
 ## Refreshing the data
 
-The agent serves a static snapshot. To update it:
+The server **hot-reloads** the most recent `fires_europe_*.geojson` on the next
+request, so refreshing the data needs no restart. To keep the data fresh
+automatically, run the scheduler:
 
-1. Re-run `../data/extract_fires_europe.py` to produce a new `fires_europe_*.geojson`
-   (written into `../data/`).
-2. Restart the server (it auto-loads the most recent `fires_europe_*.geojson`).
+```powershell
+cd ../data
+pwsh -File refresh.ps1            # loop: refresh every 3h (default)
+pwsh -File refresh.ps1 -Once      # single pass
+pwsh -File refresh.ps1 -Install   # register a recurring Windows Scheduled Task
+```
 
-Override the data file with `FIRE_DATA_PATH` or the search dir with
-`FIRE_DATA_DIR`.
+`refresh.ps1` uses **NASA FIRMS** (`extract_fires_firms.py`) when a
+`FIRMS_MAP_KEY` env var or `data/.firms_key` file is present — a single request
+returns all of Europe, so it isn't rate-limited — and otherwise falls back to
+the tiled EFFIS/GWIS WFS extractor (`extract_fires_europe.py`). Get a free key at
+https://firms.modaps.eosdis.nasa.gov/api/map_key/.
+
+Each run queries a rolling window (last `-WindowHours` hours, default 72) and
+writes a new timestamped snapshot; old snapshots beyond `-Keep` (default 48)
+are pruned. The default cadence is every 3 hours (`-IntervalMinutes 180`),
+matching the ~6×/day MODIS update rate. For a one-off manual refresh you can also
+run an extractor directly — `python ../data/extract_fires_firms.py` (needs
+`FIRMS_MAP_KEY`) — optionally pinning the window with `FIRE_WINDOW_HOURS`.
+
+Override the served file with `FIRE_DATA_PATH` (disables hot-reload) or the
+search dir with `FIRE_DATA_DIR`.
 
 ## Notes / caveats
 

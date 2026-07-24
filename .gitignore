@@ -9,7 +9,7 @@ venv/
 node_modules/
 
 # ---- MCP server: regenerated build/test artifacts ----
-# widget.html and europe_outline.json ARE committed (runtime assets);
+# widget.html and basemap_outline.json ARE committed (runtime assets);
 # these are throwaway test/preview outputs.
 mcp-server/assets/standalone.html
 mcp-server/assets/preview.html
@@ -26,3 +26,14 @@ agent/.deployment
 *.log
 .DS_Store
 Thumbs.db
+
+# ---- Data refresh: transient files ----
+data/.refresh.lock
+data/.partial_*
+# ---- Data: transient timestamped fire snapshots ----
+# Regenerated every ~3h by refresh.ps1. A single latest seed snapshot is
+# force-added (git add -f) so the server has data to load out of the box.
+data/fires_europe_*.geojson
+data/fires_europe_*.csv
+# ---- Secrets: FIRMS API key ----
+data/.firms_key

@@ -1,6 +1,6 @@
 # data
 
-Input data for the Europe Fire Hotspots agent.
+Input data for the Fire Hotspots Agent.
 
 | File | Description |
 |------|-------------|

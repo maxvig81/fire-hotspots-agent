@@ -8,6 +8,7 @@ pure query helpers used by the MCP tools.
 from __future__ import annotations
 
 import json
+import math
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,6 +24,7 @@ class FireData:
         self.path = path
         self.features: list[dict[str, Any]] = []
         self.loaded_at: datetime | None = None
+        self.source_mtime: float | None = None
         self.load()
 
     # ------------------------------------------------------------------ #
@@ -47,6 +49,10 @@ class FireData:
             )
         self.features = feats
         self.loaded_at = datetime.now(timezone.utc)
+        try:
+            self.source_mtime = self.path.stat().st_mtime
+        except OSError:
+            self.source_mtime = None
 
     # ------------------------------------------------------------------ #
     def query(
@@ -122,6 +128,60 @@ class FireData:
             "count": len(pts),
         }
 
+    # ------------------------------------------------------------------ #
+    def grid_payload(
+        self,
+        features: list[dict[str, Any]],
+        view: Iterable[float] | None = None,
+        target_cells: int = 1500,
+    ) -> dict[str, Any]:
+        """Aggregate features into a coarse density grid for the overview map.
+
+        Bins hotspots into square lon/lat cells sized so the extent has ~120
+        cells per axis, coarsening further if too many cells are populated, so
+        the payload stays well under the widget's ~64 KiB budget even for the
+        worldwide view (tens of thousands of points -> a few hundred cells).
+        """
+        legend = ["Terra", "Aqua", "Other"]
+        if not features:
+            return {"mode": "grid", "grid": [], "cell": 1.0,
+                    "maxCount": 0, "count": 0, "legend": legend}
+
+        box = list(view) if view else None
+        if box and len(box) == 4:
+            minlon, minlat, maxlon, maxlat = box
+        else:
+            lons = [f["lon"] for f in features]
+            lats = [f["lat"] for f in features]
+            minlon, maxlon = min(lons), max(lons)
+            minlat, maxlat = min(lats), max(lats)
+        span = max(maxlon - minlon, maxlat - minlat, 1e-6)
+
+        nice = [0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0]
+        cell = next((n for n in nice if n >= span / 120.0), nice[-1])
+
+        def binned(c: float) -> dict[tuple[int, int], int]:
+            g: dict[tuple[int, int], int] = {}
+            for f in features:
+                k = (math.floor(f["lon"] / c), math.floor(f["lat"] / c))
+                g[k] = g.get(k, 0) + 1
+            return g
+
+        g = binned(cell)
+        i = nice.index(cell)
+        while len(g) > target_cells and i < len(nice) - 1:
+            i += 1
+            cell = nice[i]
+            g = binned(cell)
+
+        max_count = max(g.values())
+        grid = [
+            [round((cx + 0.5) * cell, 3), round((cy + 0.5) * cell, 3), n]
+            for (cx, cy), n in g.items()
+        ]
+        return {"mode": "grid", "grid": grid, "cell": cell,
+                "maxCount": max_count, "count": len(features), "legend": legend}
+
 
 # --------------------------------------------------------------------------- #
 def _latest_data_file() -> Path:
@@ -143,9 +203,29 @@ _instance: FireData | None = None
 
 
 def get_data() -> FireData:
+    """Return the loaded dataset, hot-reloading when a newer snapshot appears.
+
+    The hourly refresh job writes a new ``fires_europe_<timestamp>.geojson`` and
+    atomically renames it into place. On each call we re-check which file is the
+    latest (and its mtime) so the server serves fresh data without a restart.
+    A fixed ``FIRE_DATA_PATH`` override disables auto-reload (load once).
+    """
     global _instance
-    if _instance is None:
-        _instance = FireData(_latest_data_file())
+    if os.environ.get("FIRE_DATA_PATH"):
+        if _instance is None:
+            _instance = FireData(_latest_data_file())
+        return _instance
+    latest = _latest_data_file()
+    try:
+        mtime = latest.stat().st_mtime
+    except OSError:
+        mtime = None
+    if (
+        _instance is None
+        or _instance.path != latest
+        or _instance.source_mtime != mtime
+    ):
+        _instance = FireData(latest)
     return _instance
 
 

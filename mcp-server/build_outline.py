@@ -1,30 +1,36 @@
-"""Generate a compact, self-contained European landmass outline for the widget.
+"""Generate a compact, self-contained WORLD land outline for the widget base map.
 
-Reads Natural Earth country polygons (``ne_countries.geojson``) and emits
-``assets/europe_outline.json`` — a small array of simplified rings (exterior
-only) for every country whose ``CONTINENT == "Europe"``. The widget inlines
-this as its base map, so it must stay small (no runtime network access is
-allowed inside Copilot's sandboxed iframe).
+Prefers Natural Earth's **dissolved land** layer (``ne_50m_land.geojson``) so the
+base map is one continuous coastline silhouette with NO internal country borders
+— avoiding the sea-coloured slivers that appear when independently-simplified
+per-country polygons don't tile. Falls back to ``ne_countries.geojson`` (per
+country) only if the land layer is missing.
 
-Simplification strategy (dependency-free):
-  * clip to the fetch window bbox used by the extractor;
-  * drop tiny rings (islands) below an area threshold;
-  * min-distance decimation of vertices;
-  * round coordinates to 2 decimals (~1 km).
+Emits ``assets/basemap_outline.json`` — a small array of simplified exterior
+rings. The widget bundles this as its base map, so it must stay small (no
+runtime network access is allowed inside Copilot's sandboxed iframe).
+
+Tune density/size with FIRE_OUTLINE_MINDIST and FIRE_OUTLINE_MINSPAN.
 """
 import json
+import os
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parent.parent / "data" / "ne_countries.geojson"
-OUT = Path(__file__).resolve().parent / "assets" / "europe_outline.json"
+DATA = Path(__file__).resolve().parent.parent / "data"
+SRC_LAND = DATA / "ne_50m_land.geojson"          # dissolved land (preferred)
+SRC_COUNTRIES = DATA / "ne_countries.geojson"    # per-country fallback
+SRC = SRC_LAND if SRC_LAND.exists() else SRC_COUNTRIES
+OUT = Path(__file__).resolve().parent / "assets" / "basemap_outline.json"
 
-# Same window as extract_fires_europe.py (European landmass).
-MINLON, MAXLON = -11.0, 40.0
-MINLAT, MAXLAT = 34.0, 72.0
+# Worldwide window (trim Antarctica and the empty far north).
+MINLON, MAXLON = -180.0, 180.0
+MINLAT, MAXLAT = -60.0, 84.0
 
-MIN_DIST = 0.12       # degrees; drop vertices closer than this to the last kept
-MIN_RING_PTS = 8      # skip rings that simplify to fewer points than this
-MIN_RING_SPAN = 0.6   # skip rings whose bbox diagonal span is below this (deg)
+SKIP_CONTINENTS = {"Antarctica", "Seven seas (open ocean)"}
+
+MIN_DIST = float(os.environ.get("FIRE_OUTLINE_MINDIST", "0.35"))   # vertex decimation (deg)
+MIN_RING_PTS = 6      # skip rings that simplify to fewer points than this
+MIN_RING_SPAN = float(os.environ.get("FIRE_OUTLINE_MINSPAN", "1.6"))  # skip rings smaller than this (deg)
 
 
 def ring_bbox_span(pts):
@@ -58,7 +64,7 @@ def main():
     data = json.loads(SRC.read_text(encoding="utf-8"))
     rings_out = []
     for feat in data["features"]:
-        if feat["properties"].get("CONTINENT") != "Europe":
+        if feat["properties"].get("CONTINENT") in SKIP_CONTINENTS:
             continue
         geom = feat.get("geometry")
         if not geom:

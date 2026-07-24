@@ -1,4 +1,4 @@
-# Starts the Europe Fire Hotspots MCP server and exposes it via the
+# Starts the Fire Hotspots Agent MCP server and exposes it via the
 # persistent dev tunnel `fires-mcp`. Run this whenever you want to use the
 # declarative agent in Microsoft 365 Copilot.
 #

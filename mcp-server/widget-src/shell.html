@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Europe Fire Hotspots</title>
+<title>Fire Hotspots</title>
 <style>
   :root {
     --bg: var(--color-background-primary, #0b1622);
@@ -12,6 +12,7 @@
     --sea: #0d1b2a;
     --land: #1b2a3a;
     --land-stroke: #35506b;
+    --border: #6f8aa3;
     --accent: #ff7a1a;
   }
   * { box-sizing: border-box; }
@@ -35,7 +36,17 @@
   svg.grabbing { cursor: grabbing; }
   .land { fill: var(--land); stroke: var(--land-stroke); stroke-width: .35;
           stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+  .cell { stroke: none; }
+  .border { fill: none; stroke: var(--border); stroke-width: .4;
+            vector-effect: non-scaling-stroke; opacity: .55; }
   .hotspot { stroke: rgba(0,0,0,.25); stroke-width: .2; vector-effect: non-scaling-stroke; }
+  .city { fill: #ffffff; stroke: rgba(0,0,0,.65); stroke-width: .5;
+          vector-effect: non-scaling-stroke; }
+  .city.cap { fill: #ffd54a; }
+  .city-label { fill: #eef3f7; paint-order: stroke; stroke: rgba(0,0,0,.7);
+                stroke-width: 3; stroke-linejoin: round; vector-effect: non-scaling-stroke;
+                font-weight: 600; pointer-events: none;
+                font-family: var(--font-sans, "Segoe UI", system-ui, sans-serif); }
   #controls { position: absolute; top: 8px; right: 8px; display: flex; gap: 6px; }
   #controls button {
     width: 26px; height: 26px; border-radius: 6px; cursor: pointer;
@@ -62,12 +73,12 @@
 <body>
 <div id="wrap">
   <header>
-    <h1>🔥 Europe Fire Hotspots</h1>
+    <h1>🔥 Fire Hotspots</h1>
     <span class="sub" id="subtitle">Loading…</span>
   </header>
   <div id="mapbox">
     <svg id="map" preserveAspectRatio="xMidYMid meet" role="img"
-         aria-label="Map of active fire hotspots across Europe"></svg>
+         aria-label="Map of active fire hotspots worldwide"></svg>
     <div id="controls">
       <button id="zoomin" title="Zoom in" aria-label="Zoom in">+</button>
       <button id="zoomout" title="Zoom out" aria-label="Zoom out">−</button>
@@ -78,7 +89,7 @@
   </div>
   <footer>
     <div class="legend" id="legend"></div>
-    <span class="attr">Source: EFFIS / GWIS MODIS active fire</span>
+    <span class="attr">Source: NASA FIRMS MODIS active fire</span>
   </footer>
 </div>
 <!--BUNDLE-->
