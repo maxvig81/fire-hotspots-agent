@@ -90,6 +90,36 @@
                     }
                 }
             }
+        },
+        {
+            "name": "get_weather_radar",
+            "description": "Fetch an animated precipitation-radar overlay (rain/storms) for the map: the last ~2 hours of RainViewer frames plus any short nowcast, reprojected to the fire map. Called by the widget when the user enables the radar layer.",
+            "capabilities": {
+                "response_semantics": {
+                    "data_path": "$",
+                    "properties": {},
+                    "static_template": {
+                        "type": "AdaptiveCard",
+                        "$schema": "https://adaptivecards.io/schemas/adaptive-card.json",
+                        "version": "1.6",
+                        "body": [
+                            {
+                                "type": "TextBlock",
+                                "text": "🌧 Radar overlay · ${count} frames",
+                                "weight": "Bolder",
+                                "wrap": true
+                            },
+                            {
+                                "type": "TextBlock",
+                                "text": "${attribution}",
+                                "isSubtle": true,
+                                "spacing": "None",
+                                "wrap": true
+                            }
+                        ]
+                    }
+                }
+            }
         }
     ],
     "runtimes": [
@@ -191,6 +221,28 @@
                                     "visibility": ["model", "app"]
                                 }
                             }
+                        },
+                        {
+                            "name": "get_weather_radar",
+                            "description": "Fetch an animated precipitation-radar overlay (rain/storms) for the map: the last ~2 hours of RainViewer radar frames plus any short nowcast, reprojected to match the fire map. Optionally restrict to a bounding box (defaults to the whole-world view). Returns frames as inline images the map widget animates as a toggleable layer. Called by the widget when the user enables the radar layer.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "bbox": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "number"
+                                        },
+                                        "minItems": 4,
+                                        "maxItems": 4,
+                                        "description": "Overlay area [minLon, minLat, maxLon, maxLat]. Defaults to the world view."
+                                    }
+                                },
+                                "additionalProperties": false
+                            },
+                            "annotations": {
+                                "readOnlyHint": true
+                            }
                         }
                     ]
                 }
@@ -198,7 +250,8 @@
             "run_for_functions": [
                 "get_fire_summary",
                 "list_fire_hotspots",
-                "show_fire_map"
+                "show_fire_map",
+                "get_weather_radar"
             ]
         }
     ]

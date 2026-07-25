@@ -22,6 +22,18 @@ let full = null; // full viewBox {x,y,w,h}
 let vb = null; // current viewBox {x,y,w,h}
 let serverView = null; // last view provided by the tool (for reset)
 let curPoints = []; // last rendered points (for radius rescale)
+let app = null; // MCP Apps client (set on connect); null in standalone test mode
+
+// ---- Radar overlay state -------------------------------------------------
+const radar = {
+  on: false,
+  frames: [], // [{image, iso, kind}]
+  idx: 0,
+  timer: null,
+  bbox: null, // lon/lat bbox the frames cover
+  opacity: 0.6,
+  loading: false,
+};
 
 // ---- Projection (equirectangular with latitude aspect correction) --------
 function buildProjection(bbox) {
@@ -110,6 +122,9 @@ function drawBaseMap() {
     }
     svg.insertAdjacentHTML("beforeend", bp);
   }
+  // Radar overlay group: created once, below hotspot/city layers (which are
+  // appended after it), above the base map so it covers land and sea.
+  svg.insertAdjacentHTML("beforeend", '<g id="radar-layer"></g>');
 }
 
 // ---- Rendering: density grid (overview) or individual points (zoom) -------
@@ -228,6 +243,174 @@ function renderHotspots(payload) {
     parts.push(range);
   }
   subtitle.innerHTML = parts.join(" · ");
+
+  // Radar layer availability + refresh for the new region when already active.
+  const hasRadar = payload && Array.isArray(payload.weather_layers)
+    && payload.weather_layers.includes("radar");
+  const toggle = document.getElementById("radartoggle");
+  if (toggle) toggle.style.display = hasRadar ? "" : "none";
+  if (radar.on) {
+    if (hasRadar) enableRadar(); // re-fetch aligned to the new view bbox
+    else disableRadar();
+  }
+}
+
+// ---- Radar overlay: fetch (lazy), reproject-aligned image, animation ------
+function radarBbox() {
+  // Cover the tool-provided zoom region if any, else the whole world map.
+  return serverView || (OUTLINE && OUTLINE.bbox) || [-180, -60, 180, 84];
+}
+
+function positionRadarImage(img, bbox) {
+  const [minlon, minlat, maxlon, maxlat] = bbox;
+  const x = proj.x(minlon), y = proj.y(maxlat);
+  const w = proj.x(maxlon) - x, h = proj.y(minlat) - y;
+  img.setAttribute("x", x.toFixed(3));
+  img.setAttribute("y", y.toFixed(3));
+  img.setAttribute("width", Math.max(0, w).toFixed(3));
+  img.setAttribute("height", Math.max(0, h).toFixed(3));
+}
+
+function ensureRadarImage() {
+  const layer = svg.querySelector("#radar-layer");
+  let img = layer && layer.querySelector("image");
+  if (!img && layer) {
+    img = document.createElementNS("http://www.w3.org/2000/svg", "image");
+    img.setAttribute("class", "radar-img");
+    img.setAttribute("preserveAspectRatio", "none");
+    layer.appendChild(img);
+  }
+  return img;
+}
+
+function showRadarFrame(i) {
+  if (!radar.frames.length) return;
+  radar.idx = ((i % radar.frames.length) + radar.frames.length) % radar.frames.length;
+  const f = radar.frames[radar.idx];
+  const img = ensureRadarImage();
+  if (!img) return;
+  positionRadarImage(img, radar.bbox);
+  img.setAttribute("href", f.image);
+  img.setAttributeNS("http://www.w3.org/1999/xlink", "xlink:href", f.image);
+  img.setAttribute("opacity", radar.opacity.toFixed(2));
+  const t = document.getElementById("radartime");
+  if (t) {
+    const hhmm = f.iso.slice(11, 16);
+    const tag = f.kind === "nowcast" ? ' <span class="kind">+nowcast</span>' : "";
+    t.innerHTML = `${hhmm} UTC${tag}`;
+  }
+}
+
+function startRadarAnim() {
+  stopRadarAnim();
+  const btn = document.getElementById("radarplay");
+  if (btn) btn.textContent = "⏸";
+  radar.timer = setInterval(() => showRadarFrame(radar.idx + 1), 600);
+}
+
+function stopRadarAnim() {
+  if (radar.timer) { clearInterval(radar.timer); radar.timer = null; }
+  const btn = document.getElementById("radarplay");
+  if (btn) btn.textContent = "▶";
+}
+
+function clearRadar() {
+  stopRadarAnim();
+  const layer = svg.querySelector("#radar-layer");
+  if (layer) layer.innerHTML = "";
+  radar.frames = [];
+}
+
+function extractManifest(result) {
+  if (!result) return null;
+  if (result.structuredContent) return result.structuredContent;
+  const content = result.content;
+  if (content && content.length) {
+    for (const c of content) {
+      if (c.type === "text") {
+        try { return JSON.parse(c.text); } catch (e) { /* ignore */ }
+      }
+    }
+  }
+  return null;
+}
+
+async function fetchRadar(bbox) {
+  // Prefer the MCP host round-trip (works inside Copilot's sandbox); fall back
+  // to the server's /radar endpoint when opened standalone for local testing.
+  if (app && typeof app.callServerTool === "function") {
+    const res = await app.callServerTool({ name: "get_weather_radar", arguments: { bbox } });
+    return extractManifest(res);
+  }
+  const q = bbox ? `?bbox=${bbox.join(",")}` : "";
+  const r = await fetch(`/radar${q}`);
+  return await r.json();
+}
+
+async function enableRadar() {
+  if (radar.loading) return;
+  radar.loading = true;
+  const toggle = document.getElementById("radartoggle");
+  if (toggle) toggle.textContent = "⏳";
+  try {
+    const bbox = radarBbox();
+    const manifest = await fetchRadar(bbox);
+    if (!manifest || !manifest.frames || !manifest.frames.length) {
+      radar.on = false;
+      if (toggle) { toggle.textContent = "🌧"; toggle.classList.remove("active"); }
+      const t = document.getElementById("radartime");
+      if (t) t.textContent = "no radar";
+      document.getElementById("radarbar").classList.add("on");
+      return;
+    }
+    radar.frames = manifest.frames;
+    radar.bbox = manifest.bbox || bbox;
+    radar.idx = radar.frames.length - 1; // start at the most recent frame
+    radar.on = true;
+    document.getElementById("radarbar").classList.add("on");
+    const hint = document.getElementById("hint");
+    if (hint) hint.style.display = "none";
+    if (toggle) { toggle.textContent = "🌧"; toggle.classList.add("active"); }
+    showRadarFrame(radar.idx);
+    startRadarAnim();
+  } catch (err) {
+    console.error("[fire-widget] radar fetch failed:", err);
+    radar.on = false;
+    if (toggle) { toggle.textContent = "🌧"; toggle.classList.remove("active"); }
+  } finally {
+    radar.loading = false;
+  }
+}
+
+function disableRadar() {
+  radar.on = false;
+  clearRadar();
+  const toggle = document.getElementById("radartoggle");
+  if (toggle) toggle.classList.remove("active");
+  document.getElementById("radarbar").classList.remove("on");
+  const hint = document.getElementById("hint");
+  if (hint) hint.style.display = "";
+}
+
+function wireRadar(available) {
+  const toggle = document.getElementById("radartoggle");
+  if (!toggle) return;
+  toggle.style.display = available ? "" : "none";
+  toggle.addEventListener("click", () => {
+    if (radar.on || radar.loading) disableRadar();
+    else enableRadar();
+  });
+  const play = document.getElementById("radarplay");
+  if (play) play.addEventListener("click", () => {
+    if (radar.timer) stopRadarAnim();
+    else startRadarAnim();
+  });
+  const op = document.getElementById("radaropacity");
+  if (op) op.addEventListener("input", () => {
+    radar.opacity = Math.max(0.1, Math.min(1, op.value / 100));
+    const img = svg.querySelector("#radar-layer image");
+    if (img) img.setAttribute("opacity", radar.opacity.toFixed(2));
+  });
 }
 
 // ---- Interaction: wheel zoom, drag pan, buttons ---------------------------
@@ -345,6 +528,7 @@ function extractPayload(params) {
 (async function () {
   drawBaseMap();
   wireInteraction();
+  wireRadar(true);
 
   // Standalone test mode (opened directly, not embedded in a host).
   if (window.parent === window) {
@@ -352,7 +536,7 @@ function extractPayload(params) {
     return;
   }
 
-  const app = new App(
+  app = new App(
     { name: "europe-fire-hotspots-view", version: "1.0.0" },
     {},
     { autoResize: true },

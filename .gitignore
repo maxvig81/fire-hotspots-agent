@@ -14,6 +14,8 @@ node_modules/
 mcp-server/assets/standalone.html
 mcp-server/assets/preview.html
 mcp-server/assets/*.png
+# radar overlay tile/frame cache (regenerated on demand)
+mcp-server/.cache/
 
 # ---- Microsoft 365 Agents Toolkit (agent) ----
 agent/appPackage/build/

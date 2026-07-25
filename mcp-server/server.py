@@ -36,6 +36,7 @@ from starlette.routing import Mount, Route
 from fire_data import get_data, DATA_DIR
 from geo import resolve_area
 from places import cities_in_view
+import weather
 
 HERE = Path(__file__).resolve().parent
 NE_PATH = DATA_DIR / "ne_countries.geojson"
@@ -137,6 +138,28 @@ TOOLS: list[types.Tool] = [
         "annotations": {"readOnlyHint": True},
         "_meta": {"ui": {"resourceUri": WIDGET_URI, "visibility": ["model", "app"]}},
     }),
+    types.Tool(
+        name="get_weather_radar",
+        description=(
+            "Fetch an animated precipitation-radar overlay (rain/storms) for the "
+            "map: the last ~2 hours of RainViewer radar frames plus any short "
+            "nowcast, reprojected to match the fire map. Optionally restrict to a "
+            "bounding box (defaults to the whole-world view). Returns frames as "
+            "inline images the map widget animates as a toggleable layer. Called "
+            "by the widget when the user enables the radar layer."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "bbox": {"type": "array", "items": {"type": "number"},
+                         "minItems": 4, "maxItems": 4,
+                         "description": "Overlay area [minLon, minLat, maxLon, maxLat]. "
+                                        "Defaults to the world view."},
+            },
+            "additionalProperties": False,
+        },
+        annotations=types.ToolAnnotations(readOnlyHint=True),
+    ),
 ]
 
 
@@ -212,6 +235,7 @@ async def call_tool(name: str, arguments: dict) -> tuple[list[types.ContentBlock
         payload["view"] = view              # zoom target (or None = whole world)
         payload["region_label"] = region_label
         payload["total"] = summary["total"]
+        payload["weather_layers"] = ["radar"]   # widget offers a radar overlay toggle
         if view is not None:  # major cities only when zoomed to a region
             payload["cities"] = cities_in_view(view, limit=10)
         where = f" in {region_label}" if region_label else " worldwide"
@@ -222,6 +246,18 @@ async def call_tool(name: str, arguments: dict) -> tuple[list[types.ContentBlock
             + f". By satellite: {summary['by_satellite']}."
         )
         return [types.TextContent(type="text", text=text)], payload
+
+    if name == "get_weather_radar":
+        bbox = args.get("bbox")
+        manifest = await anyio.to_thread.run_sync(weather.build_radar_manifest, bbox)
+        n = manifest["count"]
+        if n:
+            text = (f"Loaded {n} radar frames "
+                    f"({manifest['frames'][0]['iso'][11:16]}–"
+                    f"{manifest['frames'][-1]['iso'][11:16]} UTC). {manifest['attribution']}.")
+        else:
+            text = "No radar frames are currently available from RainViewer."
+        return [types.TextContent(type="text", text=text)], manifest
 
     raise ValueError(f"Unknown tool: {name}")
 
@@ -270,6 +306,25 @@ async def health(_req: Request) -> JSONResponse:
                          "source": d.path.name})
 
 
+async def radar(req: Request) -> JSONResponse:
+    """Standalone/browser test endpoint mirroring the get_weather_radar tool.
+
+    Query: ?bbox=minLon,minLat,maxLon,maxLat (optional). Not used by Copilot
+    (the widget uses callServerTool), but handy for local widget testing.
+    """
+    bbox = None
+    raw = req.query_params.get("bbox")
+    if raw:
+        try:
+            parts = [float(v) for v in raw.split(",")]
+            if len(parts) == 4:
+                bbox = parts
+        except ValueError:
+            bbox = None
+    manifest = await anyio.to_thread.run_sync(weather.build_radar_manifest, bbox)
+    return JSONResponse(manifest)
+
+
 async def index(_req: Request) -> PlainTextResponse:
     return PlainTextResponse(
         "Fire Hotspots Agent MCP server. MCP endpoint: /mcp  Health: /health\n"
@@ -290,6 +345,7 @@ app = Starlette(
     routes=[
         Route("/", index),
         Route("/health", health),
+        Route("/radar", radar),
         Mount("/mcp", app=handle_mcp),
     ],
 )
