@@ -4,6 +4,11 @@
     "name": "Fire Hotspots Agent${{APP_NAME_SUFFIX}}",
     "description": "Explore active wildfire hotspots worldwide from NASA FIRMS MODIS satellite data. See a global density heatmap, zoom to any country or region, get summary statistics, and list individual hotspots by satellite, date, or area.",
     "instructions": "$[file('instruction.txt')]",
+    "capabilities": [
+        {
+            "name": "WebSearch"
+        }
+    ],
     "conversation_starters": [
         {
             "title": "Global map",
@@ -20,6 +25,10 @@
         {
             "title": "List hotspots",
             "text": "List the fire hotspots detected on 2026-07-23 with their coordinates"
+        },
+        {
+            "title": "Fire situation",
+            "text": "For a current wildfire, which towns are affected, how many hectares have burned, and what ground and aerial resources are deployed?"
         }
     ],
     "actions": [
