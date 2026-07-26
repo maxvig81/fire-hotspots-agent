@@ -362,6 +362,7 @@ async function fetchRadar(bbox) {
 async function enableRadar() {
   if (radar.loading) return;
   radar.loading = true;
+  if (windLayer && windLayer.isOn()) windLayer.disable(); // layers are mutually exclusive
   const toggle = document.getElementById("radartoggle");
   if (toggle) toggle.textContent = "⏳";
   try {
@@ -455,7 +456,12 @@ function wireWind(available) {
       attr: document.getElementById("windattr"),
     },
   });
-  toggle.addEventListener("click", () => windLayer.toggle());
+  toggle.addEventListener("click", () => {
+    // Radar and wind are mutually exclusive (their time windows differ), so
+    // turning wind on first switches the radar layer off.
+    if (!windLayer.isOn() && !windLayer.isBusy()) disableRadar();
+    windLayer.toggle();
+  });
   const play = document.getElementById("windplay");
   if (play) play.addEventListener("click", () => {
     const running = windLayer.togglePlay();
