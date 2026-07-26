@@ -26,6 +26,9 @@ let curPoints = []; // last rendered points (for radius rescale)
 let app = null; // MCP Apps client (set on connect); null in standalone test mode
 let windLayer = null; // animated wind particle layer (created in wireWind)
 
+// ---- Fire-extent (EFFIS burnt-area perimeters) state ---------------------
+const perim = { on: false, loading: false, bbox: null };
+
 // ---- Radar overlay state -------------------------------------------------
 const radar = {
   on: false,
@@ -125,9 +128,9 @@ function drawBaseMap() {
     }
     svg.insertAdjacentHTML("beforeend", bp);
   }
-  // Radar overlay group: created once, below hotspot/city layers (which are
-  // appended after it), above the base map so it covers land and sea.
-  svg.insertAdjacentHTML("beforeend", '<g id="radar-layer"></g>');
+  // Overlay groups (created once, below the hotspot/city layers which are
+  // appended after them): radar raster image, then EFFIS fire-extent polygons.
+  svg.insertAdjacentHTML("beforeend", '<g id="radar-layer"></g><g id="perimeters-layer"></g>');
 }
 
 // ---- Rendering: density grid (overview) or individual points (zoom) -------
@@ -264,6 +267,15 @@ function renderHotspots(payload) {
   if (windLayer && windLayer.isOn()) {
     if (hasWind) windLayer.refresh(); // re-fetch aligned to the new view bbox
     else windLayer.disable();
+  }
+
+  const hasPerim = payload && Array.isArray(payload.weather_layers)
+    && payload.weather_layers.includes("perimeters");
+  const pt = document.getElementById("perimtoggle");
+  if (pt) pt.style.display = hasPerim ? "" : "none";
+  if (perim.on) {
+    if (hasPerim) enablePerimeters(); // re-fetch aligned to the new view bbox
+    else disablePerimeters();
   }
 }
 
@@ -471,6 +483,84 @@ function wireWind(available) {
   if (op) op.addEventListener("input", () => windLayer.setOpacity(op.value / 100));
 }
 
+// ---- Fire-extent layer: EFFIS burnt-area perimeters (native SVG paths) -----
+async function fetchPerimeters(bbox) {
+  if (app && typeof app.callServerTool === "function") {
+    const res = await app.callServerTool({ name: "get_fire_perimeters", arguments: { bbox } });
+    return extractManifest(res);
+  }
+  const q = bbox ? `?bbox=${bbox.join(",")}` : "";
+  const r = await fetch(`/perimeters${q}`);
+  return await r.json();
+}
+
+function renderPerimeters(manifest) {
+  const layer = svg.querySelector("#perimeters-layer");
+  if (!layer || !proj) return;
+  const feats = (manifest && manifest.features) || [];
+  let frag = "";
+  for (const f of feats) {
+    let d = "";
+    for (const ring of f.rings) {
+      for (let i = 0; i < ring.length; i += 2) {
+        d += (i === 0 ? "M" : "L") + proj.x(ring[i]).toFixed(3) + " " + proj.y(ring[i + 1]).toFixed(3);
+      }
+      d += "Z";
+    }
+    if (!d) continue;
+    const label = [f.place, f.area_ha != null ? `${f.area_ha} ha` : null,
+      f.firedate ? String(f.firedate).slice(0, 10) : null].filter(Boolean).join(" · ");
+    frag += `<path class="perimeter" fill-rule="evenodd" d="${d}"><title>${escapeXml(label || "Burnt area")}</title></path>`;
+  }
+  layer.innerHTML = frag;
+}
+
+async function enablePerimeters() {
+  if (perim.loading) return;
+  perim.loading = true;
+  const toggle = document.getElementById("perimtoggle");
+  if (toggle) toggle.textContent = "⏳";
+  try {
+    const bbox = serverView || (OUTLINE && OUTLINE.bbox) || [-180, -60, 180, 84];
+    const manifest = await fetchPerimeters(bbox);
+    perim.on = true;
+    perim.bbox = (manifest && manifest.bbox) || bbox;
+    renderPerimeters(manifest);
+    document.getElementById("perimbar").classList.add("on");
+    const label = document.getElementById("perimtime");
+    if (label) {
+      if (manifest && manifest.available === false) label.textContent = "EFFIS unavailable";
+      else if (manifest && manifest.count) label.textContent = `${manifest.count} fires · ${manifest.total_area_ha} ha`;
+      else label.textContent = "no perimeters here";
+    }
+    if (toggle) { toggle.textContent = "🟧"; toggle.classList.add("active"); }
+  } catch (err) {
+    console.error("[fire-widget] perimeters fetch failed:", err);
+    if (toggle) { toggle.textContent = "🟧"; toggle.classList.remove("active"); }
+  } finally {
+    perim.loading = false;
+  }
+}
+
+function disablePerimeters() {
+  perim.on = false;
+  const layer = svg.querySelector("#perimeters-layer");
+  if (layer) layer.innerHTML = "";
+  const toggle = document.getElementById("perimtoggle");
+  if (toggle) toggle.classList.remove("active");
+  document.getElementById("perimbar").classList.remove("on");
+}
+
+function wirePerimeters(available) {
+  const toggle = document.getElementById("perimtoggle");
+  if (!toggle) return;
+  toggle.style.display = available ? "" : "none";
+  toggle.addEventListener("click", () => {
+    if (perim.on || perim.loading) disablePerimeters();
+    else enablePerimeters();
+  });
+}
+
 // ---- Interaction: wheel zoom, drag pan, buttons ---------------------------
 function clientToView(evt) {
   const rect = svg.getBoundingClientRect();
@@ -588,6 +678,7 @@ function extractPayload(params) {
   wireInteraction();
   wireRadar(true);
   wireWind(true);
+  wirePerimeters(true);
 
   // Standalone test mode (opened directly, not embedded in a host).
   if (window.parent === window) {

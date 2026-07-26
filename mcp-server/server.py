@@ -16,6 +16,7 @@ Apps mime type and has the European base-map outline inlined at read time.
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 from collections.abc import AsyncIterator
@@ -38,6 +39,7 @@ from geo import resolve_area
 from places import cities_in_view
 import weather
 import wind
+import effis
 
 HERE = Path(__file__).resolve().parent
 NE_PATH = DATA_DIR / "ne_countries.geojson"
@@ -183,6 +185,31 @@ TOOLS: list[types.Tool] = [
         },
         annotations=types.ToolAnnotations(readOnlyHint=True),
     ),
+    types.Tool(
+        name="get_fire_perimeters",
+        description=(
+            "Fetch burnt-area fire perimeters (the burned extent, with an "
+            "estimated area in hectares per fire) from EFFIS / Copernicus for a "
+            "bounding box (defaults to the whole-world view). Optionally keep only "
+            "fires from the last `days` days. Returns polygons the map widget "
+            "draws as a toggleable 'fire extent' layer, plus each fire's area_ha "
+            "and place. Called by the widget when the user enables the layer; also "
+            "useful to state how many hectares a fire has burned."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "bbox": {"type": "array", "items": {"type": "number"},
+                         "minItems": 4, "maxItems": 4,
+                         "description": "Area [minLon, minLat, maxLon, maxLat]. "
+                                        "Defaults to the world view."},
+                "days": {"type": "integer", "minimum": 1, "maximum": 365,
+                         "description": "Keep only fires from the last N days."},
+            },
+            "additionalProperties": False,
+        },
+        annotations=types.ToolAnnotations(readOnlyHint=True),
+    ),
 ]
 
 
@@ -258,7 +285,7 @@ async def call_tool(name: str, arguments: dict) -> tuple[list[types.ContentBlock
         payload["view"] = view              # zoom target (or None = whole world)
         payload["region_label"] = region_label
         payload["total"] = summary["total"]
-        payload["weather_layers"] = ["radar", "wind"]   # widget overlay toggles
+        payload["weather_layers"] = ["radar", "wind", "perimeters"]   # widget overlay toggles
         if view is not None:  # major cities only when zoomed to a region
             payload["cities"] = cities_in_view(view, limit=10)
         where = f" in {region_label}" if region_label else " worldwide"
@@ -293,6 +320,23 @@ async def call_tool(name: str, arguments: dict) -> tuple[list[types.ContentBlock
         else:
             text = "No wind data is currently available from Open-Meteo."
         return [types.TextContent(type="text", text=text)], field
+
+    if name == "get_fire_perimeters":
+        bbox = args.get("bbox")
+        days = args.get("days")
+        manifest = await anyio.to_thread.run_sync(
+            functools.partial(effis.build_perimeters_manifest, bbox, days)
+        )
+        n = manifest["count"]
+        if not manifest["available"]:
+            text = ("The EFFIS burnt-area service is temporarily unavailable; "
+                    "no fire perimeters could be loaded right now.")
+        elif n:
+            text = (f"Loaded {n} fire perimeter(s) totalling "
+                    f"{manifest['total_area_ha']} ha. {manifest['attribution']}.")
+        else:
+            text = "No EFFIS burnt-area perimeters were found in this area."
+        return [types.TextContent(type="text", text=text)], manifest
 
     raise ValueError(f"Unknown tool: {name}")
 
@@ -375,6 +419,29 @@ async def wind_route(req: Request) -> JSONResponse:
     return JSONResponse(field)
 
 
+async def perimeters_route(req: Request) -> JSONResponse:
+    """Standalone/browser test endpoint mirroring the get_fire_perimeters tool."""
+    bbox = None
+    raw = req.query_params.get("bbox")
+    if raw:
+        try:
+            parts = [float(v) for v in raw.split(",")]
+            if len(parts) == 4:
+                bbox = parts
+        except ValueError:
+            bbox = None
+    days = None
+    if req.query_params.get("days"):
+        try:
+            days = int(req.query_params["days"])
+        except ValueError:
+            days = None
+    manifest = await anyio.to_thread.run_sync(
+        functools.partial(effis.build_perimeters_manifest, bbox, days)
+    )
+    return JSONResponse(manifest)
+
+
 async def index(_req: Request) -> PlainTextResponse:
     return PlainTextResponse(
         "Fire Hotspots Agent MCP server. MCP endpoint: /mcp  Health: /health\n"
@@ -397,6 +464,7 @@ app = Starlette(
         Route("/health", health),
         Route("/radar", radar),
         Route("/wind", wind_route),
+        Route("/perimeters", perimeters_route),
         Mount("/mcp", app=handle_mcp),
     ],
 )

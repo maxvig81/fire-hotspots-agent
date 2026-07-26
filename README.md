@@ -22,6 +22,9 @@ The map also has optional, user-toggleable overlay layers:
 - 🌬 **Wind** — an animated 10 m wind field (speed-coloured flowing particles)
   from [Open-Meteo](https://open-meteo.com/) (GFS), over a ~−3 h → +6 h window so
   you can see where the wind is heading. *Wind data by Open-Meteo.com.*
+- 🟧 **Fire extent** — burnt-area perimeters (with an estimated area in hectares
+  per fire) from [EFFIS / Copernicus EMS](https://effis.jrc.ec.europa.eu/), drawn
+  as polygons so you can see how far fires have burned. *Burnt areas © EFFIS.*
 
 ## Demo
 
@@ -69,7 +72,8 @@ data/extract_fires_europe.py ──► fires_europe_*.geojson
                                         │
                                         ▼
 mcp-server (streamable HTTP)  ──► tools: get_fire_summary, list_fire_hotspots, show_fire_map,
-                                        │         get_weather_radar (RainViewer), get_wind_field (Open-Meteo)
+                                        │         get_weather_radar (RainViewer), get_wind_field (Open-Meteo),
+                                        │         get_fire_perimeters (EFFIS burnt areas)
                                         │  (show_fire_map returns an MCP Apps UI widget)
                                         ▼
         dev tunnel (public HTTPS URL)  ──► referenced by agent/appPackage/fires-plugin.json

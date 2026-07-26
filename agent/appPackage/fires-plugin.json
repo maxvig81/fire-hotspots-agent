@@ -150,6 +150,36 @@
                     }
                 }
             }
+        },
+        {
+            "name": "get_fire_perimeters",
+            "description": "Fetch burnt-area fire perimeters (the burned extent, with an estimated area in hectares per fire) from EFFIS / Copernicus for a bounding box. Called by the widget when the user enables the fire-extent layer; also useful to report how many hectares a fire has burned.",
+            "capabilities": {
+                "response_semantics": {
+                    "data_path": "$",
+                    "properties": {},
+                    "static_template": {
+                        "type": "AdaptiveCard",
+                        "$schema": "https://adaptivecards.io/schemas/adaptive-card.json",
+                        "version": "1.6",
+                        "body": [
+                            {
+                                "type": "TextBlock",
+                                "text": "🟧 Fire extent · ${count} fire(s) · ${total_area_ha} ha",
+                                "weight": "Bolder",
+                                "wrap": true
+                            },
+                            {
+                                "type": "TextBlock",
+                                "text": "${attribution}",
+                                "isSubtle": true,
+                                "spacing": "None",
+                                "wrap": true
+                            }
+                        ]
+                    }
+                }
+            }
         }
     ],
     "runtimes": [
@@ -295,6 +325,34 @@
                             "annotations": {
                                 "readOnlyHint": true
                             }
+                        },
+                        {
+                            "name": "get_fire_perimeters",
+                            "description": "Fetch burnt-area fire perimeters (the burned extent, with an estimated area in hectares per fire) from EFFIS / Copernicus for a bounding box (defaults to the whole-world view). Optionally keep only fires from the last `days` days. Returns polygons the map widget draws as a toggleable fire-extent layer, plus each fire's area_ha and place.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "bbox": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "number"
+                                        },
+                                        "minItems": 4,
+                                        "maxItems": 4,
+                                        "description": "Area [minLon, minLat, maxLon, maxLat]. Defaults to the world view."
+                                    },
+                                    "days": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 365,
+                                        "description": "Keep only fires from the last N days."
+                                    }
+                                },
+                                "additionalProperties": false
+                            },
+                            "annotations": {
+                                "readOnlyHint": true
+                            }
                         }
                     ]
                 }
@@ -304,7 +362,8 @@
                 "list_fire_hotspots",
                 "show_fire_map",
                 "get_weather_radar",
-                "get_wind_field"
+                "get_wind_field",
+                "get_fire_perimeters"
             ]
         }
     ]
