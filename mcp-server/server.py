@@ -37,6 +37,7 @@ from fire_data import get_data, DATA_DIR
 from geo import resolve_area
 from places import cities_in_view
 import weather
+import wind
 
 HERE = Path(__file__).resolve().parent
 NE_PATH = DATA_DIR / "ne_countries.geojson"
@@ -160,6 +161,28 @@ TOOLS: list[types.Tool] = [
         },
         annotations=types.ToolAnnotations(readOnlyHint=True),
     ),
+    types.Tool(
+        name="get_wind_field",
+        description=(
+            "Fetch an animated 10 m wind field (direction + speed) for the map "
+            "over a window around now (about −3 h to +6 h, hourly) from Open-Meteo "
+            "(GFS). Optionally restrict to a bounding box (defaults to the "
+            "whole-world view). Returns a grid of u/v components per hourly frame "
+            "that the widget animates as speed-coloured flowing particles. Called "
+            "by the widget when the user enables the wind layer."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "bbox": {"type": "array", "items": {"type": "number"},
+                         "minItems": 4, "maxItems": 4,
+                         "description": "Wind area [minLon, minLat, maxLon, maxLat]. "
+                                        "Defaults to the world view."},
+            },
+            "additionalProperties": False,
+        },
+        annotations=types.ToolAnnotations(readOnlyHint=True),
+    ),
 ]
 
 
@@ -235,7 +258,7 @@ async def call_tool(name: str, arguments: dict) -> tuple[list[types.ContentBlock
         payload["view"] = view              # zoom target (or None = whole world)
         payload["region_label"] = region_label
         payload["total"] = summary["total"]
-        payload["weather_layers"] = ["radar"]   # widget offers a radar overlay toggle
+        payload["weather_layers"] = ["radar", "wind"]   # widget overlay toggles
         if view is not None:  # major cities only when zoomed to a region
             payload["cities"] = cities_in_view(view, limit=10)
         where = f" in {region_label}" if region_label else " worldwide"
@@ -258,6 +281,18 @@ async def call_tool(name: str, arguments: dict) -> tuple[list[types.ContentBlock
         else:
             text = "No radar frames are currently available from RainViewer."
         return [types.TextContent(type="text", text=text)], manifest
+
+    if name == "get_wind_field":
+        bbox = args.get("bbox")
+        field = await anyio.to_thread.run_sync(wind.build_wind_field, bbox)
+        n = field["count"]
+        if n:
+            text = (f"Loaded {n} wind frames ({field['times'][0][11:16]}–"
+                    f"{field['times'][-1][11:16]} UTC) on a {field['nx']}×{field['ny']} "
+                    f"grid. {field['attribution']}.")
+        else:
+            text = "No wind data is currently available from Open-Meteo."
+        return [types.TextContent(type="text", text=text)], field
 
     raise ValueError(f"Unknown tool: {name}")
 
@@ -325,6 +360,21 @@ async def radar(req: Request) -> JSONResponse:
     return JSONResponse(manifest)
 
 
+async def wind_route(req: Request) -> JSONResponse:
+    """Standalone/browser test endpoint mirroring the get_wind_field tool."""
+    bbox = None
+    raw = req.query_params.get("bbox")
+    if raw:
+        try:
+            parts = [float(v) for v in raw.split(",")]
+            if len(parts) == 4:
+                bbox = parts
+        except ValueError:
+            bbox = None
+    field = await anyio.to_thread.run_sync(wind.build_wind_field, bbox)
+    return JSONResponse(field)
+
+
 async def index(_req: Request) -> PlainTextResponse:
     return PlainTextResponse(
         "Fire Hotspots Agent MCP server. MCP endpoint: /mcp  Health: /health\n"
@@ -346,6 +396,7 @@ app = Starlette(
         Route("/", index),
         Route("/health", health),
         Route("/radar", radar),
+        Route("/wind", wind_route),
         Mount("/mcp", app=handle_mcp),
     ],
 )

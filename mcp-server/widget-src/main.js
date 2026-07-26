@@ -8,6 +8,7 @@
 import { App } from "@modelcontextprotocol/ext-apps";
 import OUTLINE from "../assets/basemap_outline.json";
 import BORDERS from "../assets/borders_outline.json";
+import { createWindLayer } from "./wind.js";
 
 const COLORS = ["#ff4d2e", "#ffb020", "#8fa3b3"]; // Terra, Aqua, Other
 const SAT_LABELS = ["Terra", "Aqua", "Other"];
@@ -23,6 +24,7 @@ let vb = null; // current viewBox {x,y,w,h}
 let serverView = null; // last view provided by the tool (for reset)
 let curPoints = []; // last rendered points (for radius rescale)
 let app = null; // MCP Apps client (set on connect); null in standalone test mode
+let windLayer = null; // animated wind particle layer (created in wireWind)
 
 // ---- Radar overlay state -------------------------------------------------
 const radar = {
@@ -68,6 +70,7 @@ function applyViewBox() {
 function setView(v) {
   vb = clampView(v);
   applyViewBox();
+  if (windLayer && windLayer.isOn()) windLayer.onViewChanged();
 }
 
 // Project a lon/lat bbox into a padded viewBox rect.
@@ -253,6 +256,15 @@ function renderHotspots(payload) {
     if (hasRadar) enableRadar(); // re-fetch aligned to the new view bbox
     else disableRadar();
   }
+
+  const hasWind = payload && Array.isArray(payload.weather_layers)
+    && payload.weather_layers.includes("wind");
+  const wt = document.getElementById("windtoggle");
+  if (wt) wt.style.display = hasWind ? "" : "none";
+  if (windLayer && windLayer.isOn()) {
+    if (hasWind) windLayer.refresh(); // re-fetch aligned to the new view bbox
+    else windLayer.disable();
+  }
 }
 
 // ---- Radar overlay: fetch (lazy), reproject-aligned image, animation ------
@@ -413,6 +425,46 @@ function wireRadar(available) {
   });
 }
 
+// ---- Wind overlay: lazy fetch + particle animation (see wind.js) ----------
+async function fetchWind(bbox) {
+  if (app && typeof app.callServerTool === "function") {
+    const res = await app.callServerTool({ name: "get_wind_field", arguments: { bbox } });
+    return extractManifest(res);
+  }
+  const q = bbox ? `?bbox=${bbox.join(",")}` : "";
+  const r = await fetch(`/wind${q}`);
+  return await r.json();
+}
+
+function wireWind(available) {
+  const toggle = document.getElementById("windtoggle");
+  if (!toggle) return;
+  toggle.style.display = available ? "" : "none";
+  windLayer = createWindLayer({
+    mapbox: document.getElementById("mapbox"),
+    getProj: () => proj,
+    getVb: () => vb,
+    getFull: () => full,
+    getServerView: () => serverView,
+    worldBbox: (OUTLINE && OUTLINE.bbox) || [-180, -60, 180, 84],
+    fetchWind,
+    ui: {
+      toggle,
+      bar: document.getElementById("windbar"),
+      time: document.getElementById("windtime"),
+      attr: document.getElementById("windattr"),
+    },
+  });
+  toggle.addEventListener("click", () => windLayer.toggle());
+  const play = document.getElementById("windplay");
+  if (play) play.addEventListener("click", () => {
+    const running = windLayer.togglePlay();
+    play.textContent = running ? "⏸" : "▶";
+  });
+  const op = document.getElementById("windopacity");
+  if (op) op.addEventListener("input", () => windLayer.setOpacity(op.value / 100));
+}
+
 // ---- Interaction: wheel zoom, drag pan, buttons ---------------------------
 function clientToView(evt) {
   const rect = svg.getBoundingClientRect();
@@ -529,6 +581,7 @@ function extractPayload(params) {
   drawBaseMap();
   wireInteraction();
   wireRadar(true);
+  wireWind(true);
 
   // Standalone test mode (opened directly, not embedded in a host).
   if (window.parent === window) {

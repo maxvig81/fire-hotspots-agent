@@ -14,10 +14,14 @@ Ask the agent things like:
 - *"Zoom the map to Australia"* / *"…to California"*
 - *"List the hotspots detected on 2026-07-23 with their coordinates"*
 
-The map also has an optional, user-toggleable **weather-radar layer** (🌧 button):
-an animated precipitation/storm overlay from [RainViewer](https://www.rainviewer.com/)
-(last ~2 h of radar frames + short nowcast) reprojected onto the fire map so you
-can see where rain and storms are moving. Weather radar © RainViewer.
+The map also has optional, user-toggleable overlay layers:
+
+- 🌧 **Weather radar** — an animated precipitation/storm overlay from
+  [RainViewer](https://www.rainviewer.com/) (last ~2 h of radar + short nowcast)
+  reprojected onto the fire map. *Weather radar © RainViewer.*
+- 🌬 **Wind** — an animated 10 m wind field (speed-coloured flowing particles)
+  from [Open-Meteo](https://open-meteo.com/) (GFS), over a ~−3 h → +6 h window so
+  you can see where the wind is heading. *Wind data by Open-Meteo.com.*
 
 ## Demo
 
@@ -65,7 +69,7 @@ data/extract_fires_europe.py ──► fires_europe_*.geojson
                                         │
                                         ▼
 mcp-server (streamable HTTP)  ──► tools: get_fire_summary, list_fire_hotspots, show_fire_map,
-                                        │         get_weather_radar (optional RainViewer overlay)
+                                        │         get_weather_radar (RainViewer), get_wind_field (Open-Meteo)
                                         │  (show_fire_map returns an MCP Apps UI widget)
                                         ▼
         dev tunnel (public HTTPS URL)  ──► referenced by agent/appPackage/fires-plugin.json

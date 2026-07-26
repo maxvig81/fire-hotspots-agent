@@ -45,7 +45,7 @@ def main() -> None:
     payload["bbox"] = summary["bbox"]
     payload["view"] = view
     payload["region_label"] = region_label
-    payload["weather_layers"] = ["radar"]
+    payload["weather_layers"] = ["radar", "wind"]
 
     inject = ("<script>window.__FIRE_DATA__ = "
               + json.dumps(payload, separators=(",", ":")) + ";</script>\n</head>")

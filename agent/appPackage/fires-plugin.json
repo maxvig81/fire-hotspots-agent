@@ -120,6 +120,36 @@
                     }
                 }
             }
+        },
+        {
+            "name": "get_wind_field",
+            "description": "Fetch an animated 10 m wind field (direction + speed) around now (~−3 h to +6 h, hourly) from Open-Meteo (GFS). Called by the widget when the user enables the wind layer.",
+            "capabilities": {
+                "response_semantics": {
+                    "data_path": "$",
+                    "properties": {},
+                    "static_template": {
+                        "type": "AdaptiveCard",
+                        "$schema": "https://adaptivecards.io/schemas/adaptive-card.json",
+                        "version": "1.6",
+                        "body": [
+                            {
+                                "type": "TextBlock",
+                                "text": "🌬 Wind field · ${count} frames",
+                                "weight": "Bolder",
+                                "wrap": true
+                            },
+                            {
+                                "type": "TextBlock",
+                                "text": "${attribution}",
+                                "isSubtle": true,
+                                "spacing": "None",
+                                "wrap": true
+                            }
+                        ]
+                    }
+                }
+            }
         }
     ],
     "runtimes": [
@@ -243,6 +273,28 @@
                             "annotations": {
                                 "readOnlyHint": true
                             }
+                        },
+                        {
+                            "name": "get_wind_field",
+                            "description": "Fetch an animated 10 m wind field (direction + speed) for the map over a window around now (about −3 h to +6 h, hourly) from Open-Meteo (GFS). Optionally restrict to a bounding box (defaults to the whole-world view). Returns a grid of u/v components per hourly frame that the widget animates as speed-coloured flowing particles. Called by the widget when the user enables the wind layer.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "bbox": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "number"
+                                        },
+                                        "minItems": 4,
+                                        "maxItems": 4,
+                                        "description": "Wind area [minLon, minLat, maxLon, maxLat]. Defaults to the world view."
+                                    }
+                                },
+                                "additionalProperties": false
+                            },
+                            "annotations": {
+                                "readOnlyHint": true
+                            }
                         }
                     ]
                 }
@@ -251,7 +303,8 @@
                 "get_fire_summary",
                 "list_fire_hotspots",
                 "show_fire_map",
-                "get_weather_radar"
+                "get_weather_radar",
+                "get_wind_field"
             ]
         }
     ]

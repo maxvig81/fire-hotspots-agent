@@ -55,24 +55,25 @@
   }
   #controls button:hover { background: rgba(40,60,84,.9); }
   #controls button.active { background: var(--accent); color: #10233b; border-color: var(--accent); }
-  #radarbar {
+  #radarbar, #windbar {
     position: absolute; left: 8px; bottom: 8px; display: none;
     align-items: center; gap: 8px; padding: 5px 9px; border-radius: 8px;
     background: rgba(12,22,34,.82); border: 1px solid var(--land-stroke);
     font-size: 11px; color: var(--text); backdrop-filter: blur(2px); max-width: 92%;
   }
-  #radarbar.on { display: flex; }
-  #radarbar button {
+  #windbar { bottom: 44px; }
+  #radarbar.on, #windbar.on { display: flex; }
+  #radarbar button, #windbar button {
     width: 24px; height: 24px; border-radius: 6px; cursor: pointer;
     border: 1px solid var(--land-stroke); background: rgba(20,34,50,.72);
     color: var(--text); font-size: 12px; line-height: 1; padding: 0;
   }
-  #radarbar button:hover { background: rgba(40,60,84,.9); }
-  #radarbar input[type="range"] { width: 74px; accent-color: var(--accent); }
-  #radartime { font-variant-numeric: tabular-nums; min-width: 74px; }
+  #radarbar button:hover, #windbar button:hover { background: rgba(40,60,84,.9); }
+  #radarbar input[type="range"], #windbar input[type="range"] { width: 74px; accent-color: var(--accent); }
+  #radartime, #windtime { font-variant-numeric: tabular-nums; min-width: 74px; }
   #radartime .kind { color: var(--accent); }
-  #radarbar a { color: var(--muted); text-decoration: none; }
-  #radarbar a:hover { text-decoration: underline; }
+  #radarbar a, #windbar a { color: var(--muted); text-decoration: none; }
+  #radarbar a:hover, #windbar a:hover { text-decoration: underline; }
   .radar-img { pointer-events: none; }
   #hint { position: absolute; left: 10px; bottom: 8px; font-size: 11px;
           color: var(--muted); opacity: .7; pointer-events: none; }
@@ -100,6 +101,7 @@
     <svg id="map" preserveAspectRatio="xMidYMid meet" role="img"
          aria-label="Map of active fire hotspots worldwide"></svg>
     <div id="controls">
+      <button id="windtoggle" title="Toggle wind layer" aria-label="Toggle wind layer">🌬</button>
       <button id="radartoggle" title="Toggle rain/storm radar" aria-label="Toggle radar layer">🌧</button>
       <button id="zoomin" title="Zoom in" aria-label="Zoom in">+</button>
       <button id="zoomout" title="Zoom out" aria-label="Zoom out">−</button>
@@ -110,6 +112,12 @@
       <span id="radartime">—</span>
       <label title="Layer opacity">◐<input type="range" id="radaropacity" min="10" max="100" value="60" /></label>
       <a id="radarattr" href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>
+    </div>
+    <div id="windbar" aria-label="Wind animation controls">
+      <button id="windplay" title="Play/pause" aria-label="Play or pause wind">⏸</button>
+      <span id="windtime">—</span>
+      <label title="Layer opacity">◐<input type="range" id="windopacity" min="20" max="100" value="90" /></label>
+      <a id="windattr" href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>
     </div>
     <div id="hint">Scroll to zoom · drag to pan</div>
     <div id="empty">No hotspots match the current selection.</div>
