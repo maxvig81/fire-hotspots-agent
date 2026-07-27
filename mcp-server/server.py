@@ -40,6 +40,7 @@ from places import cities_in_view
 import weather
 import wind
 import fire_extent
+import fire_stats
 
 HERE = Path(__file__).resolve().parent
 NE_PATH = DATA_DIR / "ne_countries.geojson"
@@ -211,6 +212,42 @@ TOOLS: list[types.Tool] = [
         },
         annotations=types.ToolAnnotations(readOnlyHint=True),
     ),
+    types.Tool(
+        name="get_fire_statistics",
+        description=(
+            "Aggregate fire-detection statistics from the long-term archive of "
+            "NASA FIRMS detections, to answer questions like 'how many fires in "
+            "France in 2026', 'which US states had the most fires', or 'which "
+            "Spanish region is most spared by fires'. Filter by `country`, "
+            "`region` (state/province), and/or `year`, and group by `country`, "
+            "`region`, `month`, or `day`. Use `order`='asc' to surface the least-"
+            "affected areas. Returns detection counts, active days, and a rough "
+            "approximate area (ha) per group. Note: these are satellite thermal "
+            "detections, not official burned-area figures."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "country": {"type": "string",
+                            "description": "Filter to a country (English name, e.g. "
+                                           "'France', 'Spain', 'United States of America')."},
+                "region": {"type": "string",
+                           "description": "Filter to a state/province/region name "
+                                          "(e.g. 'Oregon', 'Andalucía')."},
+                "year": {"type": "string",
+                         "description": "Filter to a year, e.g. '2026'."},
+                "group_by": {"type": "string",
+                             "enum": ["country", "region", "month", "day"],
+                             "description": "Aggregation dimension (default country)."},
+                "order": {"type": "string", "enum": ["desc", "asc"],
+                          "description": "desc = most first (default); asc = least first."},
+                "top": {"type": "integer", "minimum": 1, "maximum": 100,
+                        "description": "Max groups to return (default 20)."},
+            },
+            "additionalProperties": False,
+        },
+        annotations=types.ToolAnnotations(readOnlyHint=True),
+    ),
 ]
 
 
@@ -337,6 +374,28 @@ async def call_tool(name: str, arguments: dict) -> tuple[list[types.ContentBlock
             text = "No fire detections were found to outline in this area."
         return [types.TextContent(type="text", text=text)], manifest
 
+    if name == "get_fire_statistics":
+        result = await anyio.to_thread.run_sync(
+            functools.partial(
+                fire_stats.fire_statistics,
+                args.get("country"), args.get("region"), args.get("year"),
+                args.get("group_by", "country"), args.get("order", "desc"),
+                args.get("top", 20),
+            )
+        )
+        if not result.get("available"):
+            text = "The fire statistics archive is not available yet."
+        else:
+            g = result["groups"]
+            scope = result["filters"].get("country") or "worldwide"
+            yr = result["filters"].get("year")
+            top = ", ".join(f"{x['key']} ({x['detections']})" for x in g[:5]) or "no data"
+            text = (f"Fire detections{f' in {scope}' if scope != 'worldwide' else ''}"
+                    f"{f' in {yr}' if yr else ''}: {result['total_detections']} total, "
+                    f"by {result['group_by']} ({result['order']}): {top}. "
+                    f"(FIRMS detections, not official burned area.)")
+        return [types.TextContent(type="text", text=text)], result
+
     raise ValueError(f"Unknown tool: {name}")
 
 
@@ -441,6 +500,24 @@ async def perimeters_route(req: Request) -> JSONResponse:
     return JSONResponse(manifest)
 
 
+async def stats_route(req: Request) -> JSONResponse:
+    """Standalone/browser test endpoint mirroring the get_fire_statistics tool."""
+    qp = req.query_params
+    top = 20
+    if qp.get("top"):
+        try:
+            top = int(qp["top"])
+        except ValueError:
+            top = 20
+    result = await anyio.to_thread.run_sync(
+        functools.partial(
+            fire_stats.fire_statistics, qp.get("country"), qp.get("region"),
+            qp.get("year"), qp.get("group_by", "country"), qp.get("order", "desc"), top,
+        )
+    )
+    return JSONResponse(result)
+
+
 async def index(_req: Request) -> PlainTextResponse:
     return PlainTextResponse(
         "Fire Hotspots Agent MCP server. MCP endpoint: /mcp  Health: /health\n"
@@ -464,6 +541,7 @@ app = Starlette(
         Route("/radar", radar),
         Route("/wind", wind_route),
         Route("/perimeters", perimeters_route),
+        Route("/stats", stats_route),
         Mount("/mcp", app=handle_mcp),
     ],
 )

@@ -29,6 +29,10 @@
         {
             "title": "Fire situation",
             "text": "For a current wildfire, which towns are affected, how many hectares have burned, and what ground and aerial resources are deployed?"
+        },
+        {
+            "title": "Fire statistics",
+            "text": "Which US states have had the most fire detections in 2026?"
         }
     ],
     "actions": [

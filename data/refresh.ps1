@@ -22,7 +22,8 @@ param(
     [switch]$Uninstall,
     [int]$IntervalMinutes = 180,
     [double]$WindowHours = 72,
-    [int]$Keep = 48,
+    [int]$Keep = 6,
+    [int]$KeepCsv = 1,
     [double]$StaleLockHours = 3
 )
 
@@ -78,11 +79,24 @@ function Invoke-Refresh {
             Write-Log "Refresh FAILED (python exit $LASTEXITCODE)"
             return
         }
-        # Prune old snapshots, keeping the newest $Keep of each type.
-        foreach ($ext in @("geojson", "csv")) {
+        # Append the fresh snapshot's new detections to the deduplicated archive
+        # (data/fires_archive.db) BEFORE pruning, so long-term history/statistics
+        # survive even though the redundant snapshots are discarded.
+        $newest = Get-ChildItem -Path $PSScriptRoot -Filter "fires_europe_*.geojson" |
+            Sort-Object Name -Descending | Select-Object -First 1
+        if ($newest) {
+            & python (Join-Path $PSScriptRoot "archive_fires.py") ingest $newest.FullName 2>&1 |
+                ForEach-Object { Add-Content -Path $LogFile -Value $_ }
+            if ($LASTEXITCODE -ne 0) { Write-Log "Archive ingest FAILED (exit $LASTEXITCODE)" }
+        }
+        # Prune old snapshots. The MCP server only ever serves the newest snapshot
+        # (hot-reload) and history now lives in the archive, so keep just a small
+        # safety buffer of GeoJSON and even fewer CSVs (CSV duplicates GeoJSON).
+        $retention = @{ "geojson" = $Keep; "csv" = $KeepCsv }
+        foreach ($ext in $retention.Keys) {
             Get-ChildItem -Path $PSScriptRoot -Filter "fires_europe_*.$ext" |
                 Sort-Object Name -Descending |
-                Select-Object -Skip $Keep |
+                Select-Object -Skip $retention[$ext] |
                 ForEach-Object {
                     Write-Log "prune $($_.Name)"
                     Remove-Item $_.FullName -Force
@@ -97,7 +111,7 @@ function Invoke-Refresh {
 
 if ($Install) {
     $pwshPath = (Get-Process -Id $PID).Path
-    $argLine  = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Once -WindowHours $WindowHours -Keep $Keep"
+    $argLine  = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Once -WindowHours $WindowHours -Keep $Keep -KeepCsv $KeepCsv"
     $action   = New-ScheduledTaskAction -Execute $pwshPath -Argument $argLine -WorkingDirectory $PSScriptRoot
     $trigger  = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) `
                     -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes)

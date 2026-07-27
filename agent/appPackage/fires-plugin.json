@@ -180,6 +180,38 @@
                     }
                 }
             }
+        },
+        {
+            "name": "get_fire_statistics",
+            "description": "Aggregate fire-detection statistics from the long-term NASA FIRMS archive (e.g. fires in France in 2026, US states with the most fires, the Spanish region most spared). Filter by country/region/year, group by country/region/month/day, order desc or asc. Satellite detections, not official burned area.",
+            "capabilities": {
+                "response_semantics": {
+                    "data_path": "$.groups",
+                    "properties": {
+                        "title": "$.key"
+                    },
+                    "static_template": {
+                        "type": "AdaptiveCard",
+                        "$schema": "https://adaptivecards.io/schemas/adaptive-card.json",
+                        "version": "1.6",
+                        "body": [
+                            {
+                                "type": "TextBlock",
+                                "text": "${key} — ${detections} detections",
+                                "weight": "Bolder",
+                                "wrap": true
+                            },
+                            {
+                                "type": "TextBlock",
+                                "text": "${active_days} active day(s) · ~${approx_area_ha} ha (approx.)",
+                                "isSubtle": true,
+                                "spacing": "None",
+                                "wrap": true
+                            }
+                        ]
+                    }
+                }
+            }
         }
     ],
     "runtimes": [
@@ -353,6 +385,47 @@
                             "annotations": {
                                 "readOnlyHint": true
                             }
+                        },
+                        {
+                            "name": "get_fire_statistics",
+                            "description": "Aggregate fire-detection statistics from the long-term archive of NASA FIRMS detections, to answer questions like how many fires in France in 2026, which US states had the most fires, or which Spanish region is most spared. Filter by country, region (state/province), and/or year, and group by country, region, month, or day. Use order='asc' to surface least-affected areas. Returns detection counts, active days, and a rough approximate area (ha). Satellite thermal detections, not official burned-area figures.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "country": {
+                                        "type": "string",
+                                        "description": "Filter to a country (English name, e.g. 'France', 'Spain', 'United States of America')."
+                                    },
+                                    "region": {
+                                        "type": "string",
+                                        "description": "Filter to a state/province/region name (e.g. 'Oregon', 'Andalucía')."
+                                    },
+                                    "year": {
+                                        "type": "string",
+                                        "description": "Filter to a year, e.g. '2026'."
+                                    },
+                                    "group_by": {
+                                        "type": "string",
+                                        "enum": ["country", "region", "month", "day"],
+                                        "description": "Aggregation dimension (default country)."
+                                    },
+                                    "order": {
+                                        "type": "string",
+                                        "enum": ["desc", "asc"],
+                                        "description": "desc = most first (default); asc = least first."
+                                    },
+                                    "top": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 100,
+                                        "description": "Max groups to return (default 20)."
+                                    }
+                                },
+                                "additionalProperties": false
+                            },
+                            "annotations": {
+                                "readOnlyHint": true
+                            }
                         }
                     ]
                 }
@@ -363,7 +436,8 @@
                 "show_fire_map",
                 "get_weather_radar",
                 "get_wind_field",
-                "get_fire_perimeters"
+                "get_fire_perimeters",
+                "get_fire_statistics"
             ]
         }
     ]

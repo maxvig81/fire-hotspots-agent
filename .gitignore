@@ -37,5 +37,11 @@ data/.partial_*
 # force-added (git add -f) so the server has data to load out of the box.
 data/fires_europe_*.geojson
 data/fires_europe_*.csv
+# ---- Data: deduplicated statistics archive (grows over time, rebuildable) ----
+data/fires_archive.db
+data/fires_archive.db-*
+# raw Natural Earth admin-1 downloads (only the compact admin1_regions.json is kept)
+data/ne_10m_admin_1.geojson
+data/ne_50m_admin_1_states_provinces.geojson
 # ---- Secrets: FIRMS API key ----
 data/.firms_key

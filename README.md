@@ -74,7 +74,8 @@ data/extract_fires_europe.py ──► fires_europe_*.geojson
                                         ▼
 mcp-server (streamable HTTP)  ──► tools: get_fire_summary, list_fire_hotspots, show_fire_map,
                                         │         get_weather_radar (RainViewer), get_wind_field (Open-Meteo),
-                                        │         get_fire_perimeters (FIRMS-derived footprints)
+                                        │         get_fire_perimeters (FIRMS-derived footprints),
+                                        │         get_fire_statistics (deduplicated FIRMS archive)
                                         │  (show_fire_map returns an MCP Apps UI widget)
                                         ▼
         dev tunnel (public HTTPS URL)  ──► referenced by agent/appPackage/fires-plugin.json
@@ -142,7 +143,16 @@ Then open the returned Copilot deep link and try one of the prompts above.
 
   Run `pwsh -File refresh.ps1 -Once` for a single pass. The default cadence is
   every 3 hours (`-IntervalMinutes 180`), matching the ~6×/day MODIS update rate.
-  Tune with `-WindowHours` (default 72) and `-Keep` (default 48). Overlapping
-  runs are prevented by a lock file and `MultipleInstances IgnoreNew`.
+  Tune with `-WindowHours` (default 72), `-Keep` (default 6 GeoJSON snapshots)
+  and `-KeepCsv` (default 1). Overlapping runs are prevented by a lock file and
+  `MultipleInstances IgnoreNew`.
+
+  Each refresh also appends the snapshot's *new* detections to a deduplicated
+  long-term archive (`data/fires_archive.db`, a SQLite DB built by
+  `archive_fires.py`, gitignored) where every detection is stored once and
+  pre-tagged with country and region. This keeps disk usage low — the redundant
+  rolling snapshots (each re-stores the last 72 h) are pruned, while history for
+  the `get_fire_statistics` tool lives compactly in the archive. Rebuild/backfill
+  it from whatever snapshots you have with `python archive_fires.py backfill`.
 - Hotspots are satellite thermal-anomaly detections, not confirmed wildfires,
   and coverage depends on satellite overpasses.
