@@ -359,16 +359,23 @@ function extractManifest(result) {
   return null;
 }
 
+// Reject a pending fetch after `ms` so a stalled overlay request (e.g. a
+// throttled upstream service) never leaves a toggle stuck on its loading state.
+function withTimeout(promise, ms) {
+  let t;
+  const timer = new Promise((_, reject) => {
+    t = setTimeout(() => reject(new Error("overlay request timed out")), ms);
+  });
+  return Promise.race([promise, timer]).finally(() => clearTimeout(t));
+}
+
 async function fetchRadar(bbox) {
   // Prefer the MCP host round-trip (works inside Copilot's sandbox); fall back
   // to the server's /radar endpoint when opened standalone for local testing.
-  if (app && typeof app.callServerTool === "function") {
-    const res = await app.callServerTool({ name: "get_weather_radar", arguments: { bbox } });
-    return extractManifest(res);
-  }
-  const q = bbox ? `?bbox=${bbox.join(",")}` : "";
-  const r = await fetch(`/radar${q}`);
-  return await r.json();
+  const call = (app && typeof app.callServerTool === "function")
+    ? app.callServerTool({ name: "get_weather_radar", arguments: { bbox } }).then(extractManifest)
+    : fetch(`/radar${bbox ? `?bbox=${bbox.join(",")}` : ""}`).then((r) => r.json());
+  return withTimeout(call, 45000);
 }
 
 async function enableRadar() {
@@ -440,13 +447,10 @@ function wireRadar(available) {
 
 // ---- Wind overlay: lazy fetch + particle animation (see wind.js) ----------
 async function fetchWind(bbox) {
-  if (app && typeof app.callServerTool === "function") {
-    const res = await app.callServerTool({ name: "get_wind_field", arguments: { bbox } });
-    return extractManifest(res);
-  }
-  const q = bbox ? `?bbox=${bbox.join(",")}` : "";
-  const r = await fetch(`/wind${q}`);
-  return await r.json();
+  const call = (app && typeof app.callServerTool === "function")
+    ? app.callServerTool({ name: "get_wind_field", arguments: { bbox } }).then(extractManifest)
+    : fetch(`/wind${bbox ? `?bbox=${bbox.join(",")}` : ""}`).then((r) => r.json());
+  return withTimeout(call, 30000);
 }
 
 function wireWind(available) {
@@ -485,13 +489,10 @@ function wireWind(available) {
 
 // ---- Fire-extent layer: EFFIS burnt-area perimeters (native SVG paths) -----
 async function fetchPerimeters(bbox) {
-  if (app && typeof app.callServerTool === "function") {
-    const res = await app.callServerTool({ name: "get_fire_perimeters", arguments: { bbox } });
-    return extractManifest(res);
-  }
-  const q = bbox ? `?bbox=${bbox.join(",")}` : "";
-  const r = await fetch(`/perimeters${q}`);
-  return await r.json();
+  const call = (app && typeof app.callServerTool === "function")
+    ? app.callServerTool({ name: "get_fire_perimeters", arguments: { bbox } }).then(extractManifest)
+    : fetch(`/perimeters${bbox ? `?bbox=${bbox.join(",")}` : ""}`).then((r) => r.json());
+  return withTimeout(call, 25000);
 }
 
 function renderPerimeters(manifest) {
@@ -536,6 +537,10 @@ async function enablePerimeters() {
     if (toggle) { toggle.textContent = "🟧"; toggle.classList.add("active"); }
   } catch (err) {
     console.error("[fire-widget] perimeters fetch failed:", err);
+    perim.on = false;
+    const label = document.getElementById("perimtime");
+    if (label) label.textContent = "EFFIS unavailable";
+    document.getElementById("perimbar").classList.add("on");
     if (toggle) { toggle.textContent = "🟧"; toggle.classList.remove("active"); }
   } finally {
     perim.loading = false;

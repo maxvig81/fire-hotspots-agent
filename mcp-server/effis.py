@@ -35,16 +35,17 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 
 WORLD_BBOX = [-180.0, -60.0, 180.0, 84.0]
 MAXFEATURES = int(os.environ.get("EFFIS_MAXFEATURES", "500"))
-REQUEST_TIMEOUT = int(os.environ.get("EFFIS_TIMEOUT", "45"))
-RETRIES = int(os.environ.get("EFFIS_RETRIES", "4"))
-BACKOFF = (3.0, 8.0, 15.0, 25.0)
+REQUEST_TIMEOUT = int(os.environ.get("EFFIS_TIMEOUT", "8"))
+RETRIES = int(os.environ.get("EFFIS_RETRIES", "1"))
+BACKOFF = (2.0, 4.0)
 SIMPLIFY_TOL = float(os.environ.get("EFFIS_SIMPLIFY_TOL", "0.01"))  # degrees
 COORD_DECIMALS = 4
 
 GML = "http://www.opengis.net/gml"
 _lock = threading.Lock()
 _cache: dict = {}
-_CACHE_TTL = 3600.0  # burnt areas update ~daily
+_CACHE_TTL = 3600.0        # cache successful burnt-area results (~daily updates)
+_CACHE_TTL_FAIL = 120.0    # re-check soon when the WFS is unavailable
 
 # Candidate attribute names (lowercased) for the fields we surface.
 _AREA_KEYS = ("area_ha", "areaha", "area", "ha", "gha", "surface")
@@ -252,8 +253,10 @@ def build_perimeters_manifest(bbox: list[float] | None = None,
     now = time.time()
     with _lock:
         hit = _cache.get(ck)
-        if hit and now - hit[0] < _CACHE_TTL:
-            return hit[1]
+        if hit:
+            ttl = _CACHE_TTL if hit[1].get("available") else _CACHE_TTL_FAIL
+            if now - hit[0] < ttl:
+                return hit[1]
 
     data = _wfs_get(box)
     feats = _parse(data) if data else []
