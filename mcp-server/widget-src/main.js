@@ -85,7 +85,9 @@ function viewBoxFromLonLat(bbox, padFrac) {
   let w = Math.abs(x1 - x0), h = Math.abs(y1 - y0);
   const pad = padFrac == null ? 0.12 : padFrac;
   x -= w * pad; y -= h * pad; w *= 1 + 2 * pad; h *= 1 + 2 * pad;
-  const minW = full.w * 0.05, minH = full.h * 0.05;
+  // Allow tight zoom to small regions/départements (e.g. Gironde ~2°); only a
+  // very small floor to avoid a degenerate zero-size view.
+  const minW = full.w * 0.004, minH = full.h * 0.004;
   if (w < minW) { x -= (minW - w) / 2; w = minW; }
   if (h < minH) { y -= (minH - h) / 2; h = minH; }
   return { x, y, w, h };
@@ -581,8 +583,9 @@ function clientToView(evt) {
 
 function zoomAt(factor, cx, cy) {
   let w = vb.w * factor, h = vb.h * factor;
-  w = Math.max(full.w * 0.02, Math.min(w, full.w));
-  h = Math.max(full.h * 0.02, Math.min(h, full.h));
+  // Deep max zoom (~0.7° across) so the +/- buttons and wheel can zoom in close.
+  w = Math.max(full.w * 0.002, Math.min(w, full.w));
+  h = Math.max(full.h * 0.002, Math.min(h, full.h));
   const x = cx - ((cx - vb.x) * w) / vb.w;
   const y = cy - ((cy - vb.y) * h) / vb.h;
   setView({ x, y, w, h });
