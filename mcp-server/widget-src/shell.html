@@ -79,6 +79,15 @@
   .perimeter { fill: rgba(255,90,30,.28); stroke: #ff5a1e; stroke-width: .5;
                stroke-linejoin: round; vector-effect: non-scaling-stroke; cursor: pointer; }
   .perimeter:hover { fill: rgba(255,90,30,.45); }
+  /* When the fire-extent layer is active, hide the hotspot/grid/city layers and
+     emphasize the burned surface. */
+  svg.perim-active #pts, svg.perim-active #grid, svg.perim-active #cities { display: none; }
+  svg.perim-active .perimeter { fill: rgba(255,80,20,.5); stroke: #ff7a1a; stroke-width: 1.4;
+               filter: drop-shadow(0 0 3px rgba(255,90,20,.9)); }
+  .perim-label { fill: #fff; paint-order: stroke; stroke: rgba(0,0,0,.85);
+                 stroke-width: 3.2; stroke-linejoin: round; vector-effect: non-scaling-stroke;
+                 font-weight: 700; pointer-events: none;
+                 font-family: var(--font-sans, "Segoe UI", system-ui, sans-serif); }
   #hint { position: absolute; left: 10px; bottom: 8px; font-size: 11px;
           color: var(--muted); opacity: .7; pointer-events: none; }
   footer {

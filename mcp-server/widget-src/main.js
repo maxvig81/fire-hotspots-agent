@@ -102,6 +102,7 @@ function rescaleRadii() {
   const r = currentRadius().toFixed(3);
   const circles = svg.querySelectorAll("circle.hotspot");
   for (const c of circles) c.setAttribute("r", r);
+  rescalePerimLabels();
 }
 
 function drawBaseMap() {
@@ -497,26 +498,74 @@ async function fetchPerimeters(bbox) {
   return withTimeout(call, 25000);
 }
 
+function ringCentroid(ring) {
+  // Area-weighted polygon centroid (ring is a flat [lon,lat,...] list).
+  let a = 0, cx = 0, cy = 0;
+  const n = ring.length / 2;
+  for (let i = 0; i < n; i++) {
+    const x1 = ring[2 * i], y1 = ring[2 * i + 1];
+    const j = (i + 1) % n;
+    const x2 = ring[2 * j], y2 = ring[2 * j + 1];
+    const cr = x1 * y2 - x2 * y1;
+    a += cr; cx += (x1 + x2) * cr; cy += (y1 + y2) * cr;
+  }
+  if (Math.abs(a) < 1e-12) { // degenerate: fall back to mean
+    let mx = 0, my = 0;
+    for (let i = 0; i < n; i++) { mx += ring[2 * i]; my += ring[2 * i + 1]; }
+    return [mx / n, my / n];
+  }
+  a *= 0.5;
+  return [cx / (6 * a), cy / (6 * a)];
+}
+
+function fmtHa(v) {
+  if (v == null) return "";
+  if (v >= 10000) return `${Math.round(v / 100) / 10}k ha`;
+  if (v >= 1000) return `${Math.round(v)} ha`;
+  return `${Math.round(v * 10) / 10} ha`;
+}
+
+function perimLabelFont() {
+  return Math.max(0.12, vb.w * 0.022);
+}
+
 function renderPerimeters(manifest) {
   const layer = svg.querySelector("#perimeters-layer");
   if (!layer || !proj) return;
   const feats = (manifest && manifest.features) || [];
+  const fs = perimLabelFont();
   let frag = "";
+  let labels = "";
   for (const f of feats) {
     let d = "";
+    let biggest = null;
     for (const ring of f.rings) {
       for (let i = 0; i < ring.length; i += 2) {
         d += (i === 0 ? "M" : "L") + proj.x(ring[i]).toFixed(3) + " " + proj.y(ring[i + 1]).toFixed(3);
       }
       d += "Z";
+      if (!biggest || ring.length > biggest.length) biggest = ring;
     }
     if (!d) continue;
-    const label = [f.area_ha != null ? `≈${f.area_ha} ha` : null,
+    const tip = [f.area_ha != null ? `≈${f.area_ha} ha` : null,
       f.count ? `${f.count} detections` : null,
       f.firedate ? String(f.firedate).slice(0, 10) : null].filter(Boolean).join(" · ");
-    frag += `<path class="perimeter" fill-rule="evenodd" d="${d}"><title>${escapeXml(label || "Burnt area")}</title></path>`;
+    frag += `<path class="perimeter" fill-rule="evenodd" d="${d}"><title>${escapeXml(tip || "Fire area")}</title></path>`;
+    if (biggest && f.area_ha != null) {
+      const [clon, clat] = ringCentroid(biggest);
+      const lx = proj.x(clon).toFixed(3), ly = proj.y(clat).toFixed(3);
+      labels += `<text class="perim-label" x="${lx}" y="${ly}" font-size="${fs.toFixed(3)}" `
+        + `text-anchor="middle" dominant-baseline="central">${escapeXml(fmtHa(f.area_ha))}</text>`;
+    }
   }
-  layer.innerHTML = frag;
+  layer.innerHTML = frag + labels;
+}
+
+function rescalePerimLabels() {
+  const fs = perimLabelFont().toFixed(3);
+  for (const t of svg.querySelectorAll("#perimeters-layer text.perim-label")) {
+    t.setAttribute("font-size", fs);
+  }
 }
 
 async function enablePerimeters() {
@@ -530,6 +579,7 @@ async function enablePerimeters() {
     perim.on = true;
     perim.bbox = (manifest && manifest.bbox) || bbox;
     renderPerimeters(manifest);
+    svg.classList.add("perim-active"); // hide hotspots/grid/cities to emphasize the fire area
     document.getElementById("perimbar").classList.add("on");
     const label = document.getElementById("perimtime");
     if (label) {
@@ -552,6 +602,7 @@ async function enablePerimeters() {
 
 function disablePerimeters() {
   perim.on = false;
+  svg.classList.remove("perim-active"); // restore the hotspots
   const layer = svg.querySelector("#perimeters-layer");
   if (layer) layer.innerHTML = "";
   const toggle = document.getElementById("perimtoggle");
