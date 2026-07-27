@@ -153,7 +153,7 @@
         },
         {
             "name": "get_fire_perimeters",
-            "description": "Fetch burnt-area fire perimeters (the burned extent, with an estimated area in hectares per fire) from EFFIS / Copernicus for a bounding box. Called by the widget when the user enables the fire-extent layer; also useful to report how many hectares a fire has burned.",
+            "description": "Get approximate fire footprints (burned extent) with an estimated area in hectares per fire, derived by clustering NASA FIRMS hotspot detections for a bounding box. Approximate thermal-detection footprints, not official burned-area figures. Called by the widget when the user enables the fire-extent layer; also useful to report roughly how far a fire has spread.",
             "capabilities": {
                 "response_semantics": {
                     "data_path": "$",
@@ -165,7 +165,7 @@
                         "body": [
                             {
                                 "type": "TextBlock",
-                                "text": "🟧 Fire extent · ${count} fire(s) · ${total_area_ha} ha",
+                                "text": "🟧 Fire extent (approx.) · ${count} zone(s) · ~${total_area_ha} ha",
                                 "weight": "Bolder",
                                 "wrap": true
                             },
@@ -328,7 +328,7 @@
                         },
                         {
                             "name": "get_fire_perimeters",
-                            "description": "Fetch burnt-area fire perimeters (the burned extent, with an estimated area in hectares per fire) from EFFIS / Copernicus for a bounding box (defaults to the whole-world view). Optionally keep only fires from the last `days` days. Returns polygons the map widget draws as a toggleable fire-extent layer, plus each fire's area_ha and place.",
+                            "description": "Get approximate fire footprints (burned extent) with an estimated area in hectares per fire, derived by clustering NASA FIRMS hotspot detections for a bounding box (defaults to the whole-world view). Optionally keep only fires from the last `days` days. Returns polygons the map widget draws as a toggleable fire-extent layer. Approximate thermal-detection footprints, not official burned-area figures.",
                             "inputSchema": {
                                 "type": "object",
                                 "properties": {

@@ -509,7 +509,8 @@ function renderPerimeters(manifest) {
       d += "Z";
     }
     if (!d) continue;
-    const label = [f.place, f.area_ha != null ? `${f.area_ha} ha` : null,
+    const label = [f.area_ha != null ? `≈${f.area_ha} ha` : null,
+      f.count ? `${f.count} detections` : null,
       f.firedate ? String(f.firedate).slice(0, 10) : null].filter(Boolean).join(" · ");
     frag += `<path class="perimeter" fill-rule="evenodd" d="${d}"><title>${escapeXml(label || "Burnt area")}</title></path>`;
   }
@@ -530,16 +531,16 @@ async function enablePerimeters() {
     document.getElementById("perimbar").classList.add("on");
     const label = document.getElementById("perimtime");
     if (label) {
-      if (manifest && manifest.available === false) label.textContent = "EFFIS unavailable";
-      else if (manifest && manifest.count) label.textContent = `${manifest.count} fires · ${manifest.total_area_ha} ha`;
-      else label.textContent = "no perimeters here";
+      if (manifest && manifest.available === false) label.textContent = "unavailable";
+      else if (manifest && manifest.count) label.textContent = `${manifest.count} zone(s) · ≈${manifest.total_area_ha} ha`;
+      else label.textContent = "no fires here";
     }
     if (toggle) { toggle.textContent = "🟧"; toggle.classList.add("active"); }
   } catch (err) {
     console.error("[fire-widget] perimeters fetch failed:", err);
     perim.on = false;
     const label = document.getElementById("perimtime");
-    if (label) label.textContent = "EFFIS unavailable";
+    if (label) label.textContent = "unavailable";
     document.getElementById("perimbar").classList.add("on");
     if (toggle) { toggle.textContent = "🟧"; toggle.classList.remove("active"); }
   } finally {

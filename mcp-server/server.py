@@ -39,7 +39,7 @@ from geo import resolve_area
 from places import cities_in_view
 import weather
 import wind
-import effis
+import fire_extent
 
 HERE = Path(__file__).resolve().parent
 NE_PATH = DATA_DIR / "ne_countries.geojson"
@@ -188,13 +188,14 @@ TOOLS: list[types.Tool] = [
     types.Tool(
         name="get_fire_perimeters",
         description=(
-            "Fetch burnt-area fire perimeters (the burned extent, with an "
-            "estimated area in hectares per fire) from EFFIS / Copernicus for a "
-            "bounding box (defaults to the whole-world view). Optionally keep only "
-            "fires from the last `days` days. Returns polygons the map widget "
-            "draws as a toggleable 'fire extent' layer, plus each fire's area_ha "
-            "and place. Called by the widget when the user enables the layer; also "
-            "useful to state how many hectares a fire has burned."
+            "Get approximate fire footprints (burned extent) with an estimated "
+            "area in hectares per fire, derived by clustering the NASA FIRMS "
+            "hotspot detections for a bounding box (defaults to the whole-world "
+            "view). Optionally keep only fires from the last `days` days. Returns "
+            "polygons the map widget draws as a toggleable 'fire extent' layer. "
+            "These are approximate thermal-detection footprints (not official "
+            "burned-area figures), useful to show how far a fire has spread and a "
+            "rough hectare estimate."
         ),
         inputSchema={
             "type": "object",
@@ -325,17 +326,15 @@ async def call_tool(name: str, arguments: dict) -> tuple[list[types.ContentBlock
         bbox = args.get("bbox")
         days = args.get("days")
         manifest = await anyio.to_thread.run_sync(
-            functools.partial(effis.build_perimeters_manifest, bbox, days)
+            functools.partial(fire_extent.build_footprint_manifest, bbox, days)
         )
         n = manifest["count"]
-        if not manifest["available"]:
-            text = ("The EFFIS burnt-area service is temporarily unavailable; "
-                    "no fire perimeters could be loaded right now.")
-        elif n:
-            text = (f"Loaded {n} fire perimeter(s) totalling "
-                    f"{manifest['total_area_ha']} ha. {manifest['attribution']}.")
+        if n:
+            text = (f"Approximated {n} fire footprint(s) totalling ~"
+                    f"{manifest['total_area_ha']} ha (estimated from NASA FIRMS "
+                    f"detections; not an official burned-area figure).")
         else:
-            text = "No EFFIS burnt-area perimeters were found in this area."
+            text = "No fire detections were found to outline in this area."
         return [types.TextContent(type="text", text=text)], manifest
 
     raise ValueError(f"Unknown tool: {name}")
@@ -437,7 +436,7 @@ async def perimeters_route(req: Request) -> JSONResponse:
         except ValueError:
             days = None
     manifest = await anyio.to_thread.run_sync(
-        functools.partial(effis.build_perimeters_manifest, bbox, days)
+        functools.partial(fire_extent.build_footprint_manifest, bbox, days)
     )
     return JSONResponse(manifest)
 
