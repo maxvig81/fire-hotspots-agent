@@ -32,7 +32,11 @@ The map also has optional, user-toggleable overlay layers:
 <!--
   To publish the recorded demo:
   1. Go to https://github.com/maxvig81/fire-hotspots-agent/issues/new (or edit
-     this README on github.com and use the toolbar's attach button).
+     this README on github.com and u
+
+
+
+se the toolbar's attach button).
   2. Drag & drop your recording (.mp4 / .mov / .webm, max 10 MB — keep it ~30-60s)
      into the text area. GitHub uploads it and inserts a URL of the form:
         https://github.com/user-attachments/assets/xxxxxxxx-xxxx-...
@@ -41,7 +45,7 @@ The map also has optional, user-toggleable overlay layers:
   4. You can close the issue afterwards; the attachment URL stays valid.
 -->
 
-<!-- DEMO_VIDEO_URL: replace this line with your https://github.com/user-attachments/assets/... URL -->
+[<!-- DEMO_VIDEO_URL: replace this line with your https://github.com/user-attachments/assets/... URL -->](https://github.com/user-attachments/assets/59b3be53-18dd-4b46-9d0b-a618093fcc2d)
 
 _A recorded walkthrough of the agent will appear here._
 
